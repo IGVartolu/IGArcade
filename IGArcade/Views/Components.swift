@@ -106,6 +106,28 @@ struct GameActions {
     let edit: (Game) -> Void
     let delete: (Game) -> Void
     let toggleFavorite: (Game) -> Void
+    /// Plays the game's trailer full screen.
+    let trailer: (Game) -> Void
+}
+
+/// "Trailer" button shown next to Play when a game has a video.
+struct TrailerButton: View {
+    let game: Game
+    let action: (Game) -> Void
+
+    var body: some View {
+        if game.videoURL != nil {
+            Button {
+                action(game)
+            } label: {
+                Label("Trailer", systemImage: "play.rectangle.fill")
+                    .font(.headline)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.glass)
+        }
+    }
 }
 
 extension View {

@@ -144,6 +144,7 @@ struct SplitListView: View {
                     .padding(.vertical, 4)
             }
             .buttonStyle(.glassProminent)
+            TrailerButton(game: game, action: actions.trailer)
             GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
         }
     }

@@ -28,7 +28,7 @@ struct HomeView: View {
     @AppStorage(AppSettings.showControllerHints) private var showHints = true
     @AppStorage(AppSettings.backgroundStyle) private var backgroundRaw = BackgroundStyle.screenshot.rawValue
     @AppStorage(AppSettings.directLaunch) private var directLaunch = true
-    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = true
+    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @AppStorage(AppSettings.gameOfTheDay) private var gameOfTheDayEnabled = true
@@ -47,6 +47,7 @@ struct HomeView: View {
     @State private var tab: HomeTab = .all
     @State private var sheet: ActiveSheet?
     @State private var detailGame: Game?
+    @State private var trailerGame: Game?
     /// The game the current layout has selected; drives the background and preview.
     @State private var focusedGame: Game?
     /// Bumped when the detail screen closes so the home preview restarts.
@@ -86,6 +87,10 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .id(layout)
                     .transition(.opacity)
+                    .fullScreenCover(item: $trailerGame, onDismiss: { previewToken += 1 }) { game in
+                        FullscreenVideoView(game: game, onPlayGame: launch)
+                            .environmentObject(controller)
+                    }
 
                 if controller.isConnected && showHints {
                     ControllerHintBar()
@@ -108,7 +113,11 @@ struct HomeView: View {
                     .environmentObject(controller)
             }
         }
-        .fullScreenCover(item: $detailGame, onDismiss: { previewToken += 1 }) { game in
+        .fullScreenCover(item: $detailGame, onDismiss: {
+            // The detail screen's trailer stops when it closes.
+            PreviewPlayer.shared.stop()
+            previewToken += 1
+        }) { game in
             GameDetailView(game: game, actions: actions)
                 .environmentObject(controller)
                 .environment(\.gameOfTheDayID, gameOfTheDay?.uuid)
@@ -131,13 +140,14 @@ struct HomeView: View {
             toggleFavorite: { game in
                 game.isFavorite.toggle()
                 try? context.save()
-            }
+            },
+            trailer: { trailerGame = $0 }
         )
     }
 
     @ViewBuilder
     private var content: some View {
-        let active = sheet == nil && detailGame == nil
+        let active = sheet == nil && detailGame == nil && trailerGame == nil
         let tabGames = tab.filter(allGames)
 
         if allGames.isEmpty {
@@ -275,7 +285,7 @@ struct HomeView: View {
     // MARK: - Controller (navigation, A and Y are handled by each layout)
 
     private func handle(_ input: ControllerInput) {
-        if detailGame != nil { return }
+        if detailGame != nil || trailerGame != nil { return }
         if sheet != nil {
             if input == .b { sheet = nil }
             return

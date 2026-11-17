@@ -6,7 +6,8 @@ enum AppSettings {
     static let backgroundStyle = "backgroundStyle"
     static let showControllerHints = "showControllerHints"
     static let directLaunch = "directLaunch"
-    static let autoPreviews = "autoPreviews"
+    /// Play trailers automatically when a game is selected (off by default since 1.4).
+    static let autoPreviews = "autoTrailers"
     static let ambientEffects = "ambientEffects"
     static let ambientSounds = "ambientSounds"
     static let animationIntensity = "animationIntensity"

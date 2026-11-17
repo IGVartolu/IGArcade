@@ -6,6 +6,8 @@ import AVFoundation
 struct FullscreenVideoView: View {
     let game: Game
     let onPlayGame: (Game) -> Void
+    /// Keep the video running after closing (the detail screen's banner keeps showing it).
+    var keepPlayingOnClose: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var controller: ControllerManager
@@ -105,7 +107,11 @@ struct FullscreenVideoView: View {
     }
 
     private func close() {
-        if paused { PreviewPlayer.shared.togglePause() }
+        if keepPlayingOnClose {
+            if paused { PreviewPlayer.shared.togglePause() }
+        } else {
+            PreviewPlayer.shared.stop()
+        }
         dismiss()
     }
 }

@@ -13,7 +13,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.backgroundStyle) private var backgroundRaw = BackgroundStyle.screenshot.rawValue
     @AppStorage(AppSettings.showControllerHints) private var showHints = true
     @AppStorage(AppSettings.directLaunch) private var directLaunch = true
-    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = true
+    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
     @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
@@ -191,7 +191,7 @@ struct SettingsView: View {
 
     private var previewsSection: some View {
         Section {
-            Toggle("Automatic previews", isOn: $autoPreviews)
+            Toggle("Play trailers automatically", isOn: $autoPreviews)
             Toggle("Preview sound", isOn: $previewSound)
             Toggle("Ambient effects", isOn: $ambientEffects)
             Toggle("Ambient sounds", isOn: $ambientSounds)
@@ -204,7 +204,7 @@ struct SettingsView: View {
         } header: {
             Text("Previews and effects")
         } footer: {
-            Text("Previews loop when a game is selected. With Preview sound on, videos play with sound, also in silent mode; turn it off for silent previews. Ambient effects add drifting light particles; ambient sounds add a soft background tone and navigation clicks, following the silent switch. In Low Power Mode previews pause and animation is reduced.")
+            Text("Selecting a game shows its background image; tap Trailer to watch the video. Turn on Play trailers automatically to have the trailer start as soon as you select a game. With Preview sound on, videos play with sound, also in silent mode; turn it off for silent previews. Ambient effects add drifting light particles; ambient sounds add a soft background tone and navigation clicks, following the silent switch. In Low Power Mode previews pause and animation is reduced.")
         }
     }
 

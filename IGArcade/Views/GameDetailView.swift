@@ -12,7 +12,8 @@ struct GameDetailView: View {
     @Environment(\.gameOfTheDayID) private var gameOfTheDayID
     @EnvironmentObject private var controller: ControllerManager
 
-    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = true
+    /// The banner shows the background image until you tap Trailer.
+    @State private var playingTrailer = false
     @AppStorage(AppSettings.autoMedia) private var autoMedia = true
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
 
@@ -69,8 +70,11 @@ struct GameDetailView: View {
             ScreenshotViewer(urls: game.screenshotURLs, start: index.id)
         }
         .fullScreenCover(isPresented: $showFullscreen) {
-            FullscreenVideoView(game: game, onPlayGame: actions.launch)
+            FullscreenVideoView(game: game, onPlayGame: actions.launch, keepPlayingOnClose: true)
                 .environmentObject(controller)
+        }
+        .onChange(of: playingTrailer) { _, playing in
+            if !playing { PreviewPlayer.shared.stop() }
         }
         .task {
             guard autoMedia, !game.bundleID.trimmed.isEmpty else { return }
@@ -88,7 +92,7 @@ struct GameDetailView: View {
 
         return ZStack(alignment: .bottomLeading) {
             ArcadeBackground(game: game, style: .screenshot,
-                             previews: autoPreviews && !AppSettings.isLowPower,
+                             previews: playingTrailer,
                              effects: false, intensity: intensity)
             LinearGradient(colors: [.clear, Theme.backgroundBottom], startPoint: .center, endPoint: .bottom)
                 .allowsHitTesting(false)
@@ -124,12 +128,25 @@ struct GameDetailView: View {
                             actions.toggleFavorite(game)
                         }
                         .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
-                        GlassIconButton(symbol: "pencil", label: "Edit") { showEditor = true }
                         if game.videoURL != nil {
-                            GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
-                                showFullscreen = true
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
+                            } label: {
+                                Label(playingTrailer ? "Banner" : "Trailer",
+                                      systemImage: playingTrailer ? "photo.fill" : "play.rectangle.fill")
+                                    .font(.headline)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                            }
+                            .buttonStyle(.glass)
+                            if playingTrailer {
+                                GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
+                                    showFullscreen = true
+                                }
+                                .transition(.scale.combined(with: .opacity))
                             }
                         }
+                        GlassIconButton(symbol: "pencil", label: "Edit") { showEditor = true }
                     }
                     .padding(.top, 4)
                 }
@@ -321,6 +338,8 @@ struct GameDetailView: View {
         case .b: dismiss()
         case .y: showEditor = true
         case .x: actions.toggleFavorite(game)
+        case .rightShoulder, .leftShoulder:
+            if game.videoURL != nil { withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() } }
         default: break
         }
     }

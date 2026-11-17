@@ -107,18 +107,18 @@ struct HeroView: View {
                     Text(game.playSummary)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Button {
-                        actions.launch(game)
-                    } label: {
-                        Label(isResume ? "Resume" : "Play", systemImage: "play.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .overlay(alignment: .trailing) {
+                    HStack(spacing: 10) {
+                        Button {
+                            actions.launch(game)
+                        } label: {
+                            Label(isResume ? "Resume" : "Play", systemImage: "play.fill")
+                                .font(.headline)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.glassProminent)
+                        TrailerButton(game: game, action: actions.trailer)
                         GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
-                            .offset(x: 52)
                     }
                     .padding(.top, 6)
                 }

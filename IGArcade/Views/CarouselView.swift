@@ -15,7 +15,6 @@ struct CarouselView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @State private var selectedIndex = 0
-    @State private var fullscreenGame: Game?
 
     var body: some View {
         GeometryReader { geo in
@@ -31,12 +30,8 @@ struct CarouselView: View {
         .onAppear { focused = games[safe: selectedIndex] }
         .onChange(of: selectedIndex) { focused = games[safe: selectedIndex] }
         .onChange(of: games.map(\.persistentModelID)) { reselect() }
-        .fullScreenCover(item: $fullscreenGame) { game in
-            FullscreenVideoView(game: game, onPlayGame: actions.launch)
-                .environmentObject(controller)
-        }
         .onReceive(controller.events) { input in
-            guard isActive, fullscreenGame == nil else { return }
+            guard isActive else { return }
             switch input {
             case .left: selectedIndex = max(0, selectedIndex - 1)
             case .right: selectedIndex = min(max(games.count - 1, 0), selectedIndex + 1)
@@ -137,12 +132,8 @@ struct CarouselView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.glassProminent)
+                    TrailerButton(game: game, action: actions.trailer)
                     GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
-                    if game.videoURL != nil {
-                        GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
-                            fullscreenGame = game
-                        }
-                    }
                 }
                 .padding(.top, 4)
             }
@@ -206,12 +197,8 @@ struct CarouselView: View {
                     .padding(.vertical, 6)
             }
             .buttonStyle(.glassProminent)
+            TrailerButton(game: game, action: actions.trailer)
             GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
-            if game.videoURL != nil {
-                GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
-                    fullscreenGame = game
-                }
-            }
         }
     }
 
