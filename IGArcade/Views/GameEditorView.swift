@@ -23,6 +23,12 @@ struct GameEditorView: View {
     @State private var previewVideoURL: String
     @State private var localVideoName: String
     @State private var linkedApp: AppStoreApp?
+    @State private var genre: String
+    @State private var developer: String
+    @State private var appDescription: String
+    @State private var screenshotURLs: [String]
+    @State private var screenshotItems: [PhotosPickerItem] = []
+    @State private var isAddingScreenshots = false
 
     @State private var searchTerm = ""
     @State private var results: [AppStoreApp] = []
@@ -70,6 +76,10 @@ struct GameEditorView: View {
         _previewVideoURL = State(initialValue: game?.previewVideoURL ?? "")
         _localVideoName = State(initialValue: game?.localVideoName ?? "")
         _searchTerm = State(initialValue: game?.name ?? "")
+        _genre = State(initialValue: game?.genre ?? "")
+        _developer = State(initialValue: game?.developer ?? "")
+        _appDescription = State(initialValue: game?.appDescription ?? "")
+        _screenshotURLs = State(initialValue: game?.screenshotURLs ?? [])
     }
 
     private var canSave: Bool {
@@ -81,7 +91,9 @@ struct GameEditorView: View {
             Form {
                 appStoreSection
                 gameSection
+                detailsSection
                 coverSection
+                screenshotsSection
                 backdropSection
                 videoSection
                 launchSection
@@ -105,6 +117,7 @@ struct GameEditorView: View {
             .onChange(of: coverItem) { _, item in loadPhoto(item, into: .cover) }
             .onChange(of: backdropItem) { _, item in loadPhoto(item, into: .backdrop) }
             .onChange(of: videoItem) { _, item in loadVideo(item) }
+            .onChange(of: screenshotItems) { _, items in addScreenshots(items) }
             .fileImporter(isPresented: Binding(get: { importTarget != nil }, set: { if !$0 { importTarget = nil } }),
                           allowedContentTypes: importTypes) { result in
                 let target = importTarget
@@ -221,6 +234,14 @@ struct GameEditorView: View {
     private func apply(_ app: AppStoreApp) {
         linkedApp = app
         bundleID = app.bundleId
+        genre = app.primaryGenreName ?? genre
+        developer = app.artistName ?? app.sellerName ?? developer
+        if let text = app.description, !text.isEmpty { appDescription = text }
+        if !app.screenshots.isEmpty {
+            screenshotURLs.filter { $0.hasPrefix("local:") && !(game?.screenshotURLs.contains($0) ?? false) }
+                .forEach(MediaStore.deleteScreenshot)
+            screenshotURLs = app.screenshots
+        }
         if name.trimmed.isEmpty { name = app.trackName }
         if platform.trimmed.isEmpty { platform = "iOS" }
         results = []
@@ -264,6 +285,99 @@ struct GameEditorView: View {
                 Label("Favourite", systemImage: "heart")
             }
         }
+    }
+
+    // MARK: - Details (for sideloaded games, or to change App Store text)
+
+    private var detailsSection: some View {
+        Section {
+            TextField("Genre", text: $genre)
+                .textInputAutocapitalization(.words)
+            TextField("Developer", text: $developer)
+                .textInputAutocapitalization(.words)
+            TextField("Description", text: $appDescription, axis: .vertical)
+                .lineLimit(4...12)
+        } header: {
+            Text("Details")
+        } footer: {
+            Text("Shown on the game's detail screen. Fill these in yourself for sideloaded games.")
+        }
+    }
+
+    // MARK: - Screenshots
+
+    private var screenshotsSection: some View {
+        Section {
+            if !screenshotURLs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(screenshotURLs, id: \.self) { reference in
+                            RemoteImageView(url: reference, height: 90)
+                                .overlay(alignment: .topTrailing) {
+                                    Button {
+                                        removeScreenshot(reference)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.title3)
+                                            .symbolRenderingMode(.palette)
+                                            .foregroundStyle(.white, .black.opacity(0.6))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(4)
+                                    .accessibilityLabel("Remove screenshot")
+                                }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            PhotosPicker(selection: $screenshotItems, maxSelectionCount: 10, matching: .images) {
+                if isAddingScreenshots {
+                    HStack {
+                        ProgressView()
+                        Text("Adding screenshots…")
+                    }
+                } else {
+                    Label("Add screenshots from Photos", systemImage: "photo.stack")
+                }
+            }
+            .disabled(isAddingScreenshots)
+            if !screenshotURLs.isEmpty {
+                Button(role: .destructive) {
+                    screenshotURLs.forEach { reference in
+                        if !(game?.screenshotURLs.contains(reference) ?? false) { MediaStore.deleteScreenshot(reference) }
+                    }
+                    screenshotURLs = []
+                } label: {
+                    Label("Remove all screenshots", systemImage: "trash")
+                }
+            }
+        } header: {
+            Text("Screenshots")
+        } footer: {
+            Text("Shown in the gallery on the detail screen. Your own screenshots are stored on this iPad.")
+        }
+    }
+
+    private func addScreenshots(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        isAddingScreenshots = true
+        Task {
+            for item in items {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let reference = MediaStore.saveScreenshot(data) {
+                    screenshotURLs.append(reference)
+                }
+            }
+            screenshotItems = []
+            isAddingScreenshots = false
+        }
+    }
+
+    /// Unsaved screenshots are deleted right away; saved ones when you tap Save.
+    private func removeScreenshot(_ reference: String) {
+        screenshotURLs.removeAll { $0 == reference }
+        if !(game?.screenshotURLs.contains(reference) ?? false) { MediaStore.deleteScreenshot(reference) }
     }
 
     // MARK: - Images
@@ -496,8 +610,12 @@ struct GameEditorView: View {
 
     /// A video picked but not saved is deleted when the editor closes.
     private func cleanUpUnsavedVideo() {
-        guard !saved, localVideoName != (game?.localVideoName ?? "") else { return }
-        MediaStore.deleteVideo(named: localVideoName)
+        guard !saved else { return }
+        if localVideoName != (game?.localVideoName ?? "") {
+            MediaStore.deleteVideo(named: localVideoName)
+        }
+        let kept = Set(game?.screenshotURLs ?? [])
+        screenshotURLs.filter { !kept.contains($0) }.forEach(MediaStore.deleteScreenshot)
     }
 
     // MARK: - Launch
@@ -620,6 +738,12 @@ struct GameEditorView: View {
         target.backdropData = backdropData
         target.previewVideoURL = previewVideoURL
         target.localVideoName = localVideoName
+        let removed = Set(target.screenshotURLs).subtracting(screenshotURLs)
+        removed.forEach(MediaStore.deleteScreenshot)
+        target.screenshotURLs = screenshotURLs
+        target.genre = genre.trimmed
+        target.developer = developer.trimmed
+        target.appDescription = appDescription.trimmed
         if linkedApp != nil { target.mediaCheckedAt = .now }
         if coverChanged { GamePalette.invalidate(target) }
         try? context.save()
@@ -631,6 +755,7 @@ struct GameEditorView: View {
         guard let game else { return }
         MediaStore.deleteVideo(named: game.localVideoName)
         if localVideoName != game.localVideoName { MediaStore.deleteVideo(named: localVideoName) }
+        Set(game.screenshotURLs + screenshotURLs).forEach(MediaStore.deleteScreenshot)
         context.delete(game)
         try? context.save()
         saved = true

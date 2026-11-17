@@ -107,7 +107,7 @@ enum MediaFetcher {
         guard !bundle.isEmpty else { return }
 
         if let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
-            game.apply(app)
+            game.apply(app, overwrite: false)
             if game.coverData == nil, let data = await AppStoreSearch.download(app.artworkUrl512) {
                 game.coverData = ImageProcessor.coverData(from: data)
                 GamePalette.invalidate(game)

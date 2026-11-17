@@ -33,6 +33,16 @@ struct HomeView: View {
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @AppStorage(AppSettings.gameOfTheDay) private var gameOfTheDayEnabled = true
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
+    @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
+
+    /// Carousel with the video in a top band instead of behind everything.
+    private var bannerMode: Bool {
+        layout == .carousel && VideoPosition(rawValue: videoPositionRaw) == .banner
+    }
+
+    private var previewsAllowed: Bool {
+        autoPreviews && !AppSettings.isLowPower
+    }
 
     @State private var tab: HomeTab = .all
     @State private var sheet: ActiveSheet?
@@ -65,7 +75,7 @@ struct HomeView: View {
         ZStack {
             ArcadeBackground(game: layout == .library ? nil : focusedGame,
                              style: BackgroundStyle(rawValue: backgroundRaw) ?? .screenshot,
-                             previews: autoPreviews && !AppSettings.isLowPower && layout != .library && detailGame == nil,
+                             previews: previewsAllowed && layout != .library && !bannerMode && detailGame == nil,
                              effects: ambientEffects,
                              intensity: intensity,
                              previewToken: previewToken)
@@ -138,7 +148,8 @@ struct HomeView: View {
                 if tabGames.isEmpty {
                     EmptyStateView(tab: tab) { sheet = .add }
                 } else {
-                    CarouselView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions)
+                    CarouselView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions,
+                                 bannerMode: bannerMode, previews: previewsAllowed && detailGame == nil)
                 }
             case .library:
                 LibraryView(allGames: allGames, tab: $tab, showSidebar: sizeClass != .compact,

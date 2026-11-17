@@ -76,16 +76,18 @@ final class Game {
         !developer.isEmpty || !screenshotURLs.isEmpty || !appDescription.isEmpty
     }
 
-    func apply(_ app: AppStoreApp) {
+    /// Copies App Store details. With `overwrite` false (automatic lookups), only empty fields
+    /// are filled, so text and screenshots you added yourself are kept.
+    func apply(_ app: AppStoreApp, overwrite: Bool = true) {
         appStoreID = app.trackId
-        bundleID = app.bundleId
-        screenshotURLs = app.screenshots
-        developer = app.artistName ?? app.sellerName ?? ""
-        genre = app.primaryGenreName ?? ""
-        appDescription = app.description ?? ""
+        if overwrite || bundleID.trimmed.isEmpty { bundleID = app.bundleId }
+        if overwrite || screenshotURLs.isEmpty { screenshotURLs = app.screenshots }
+        if overwrite || developer.trimmed.isEmpty { developer = app.artistName ?? app.sellerName ?? "" }
+        if overwrite || genre.trimmed.isEmpty { genre = app.primaryGenreName ?? "" }
+        if overwrite || appDescription.trimmed.isEmpty { appDescription = app.description ?? "" }
         rating = app.averageUserRating ?? 0
         ratingCount = app.userRatingCount ?? 0
-        ageRating = app.contentAdvisoryRating ?? ""
+        if overwrite || ageRating.trimmed.isEmpty { ageRating = app.contentAdvisoryRating ?? "" }
         if platform.trimmed.isEmpty { platform = "iOS" }
     }
 

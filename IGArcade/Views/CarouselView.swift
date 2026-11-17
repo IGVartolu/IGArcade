@@ -2,96 +2,215 @@ import SwiftUI
 import SwiftData
 
 /// Layout A: console-style row of covers. The selected cover is enlarged and centred.
+/// In banner mode the selected game's video plays in a wide band above the covers.
 struct CarouselView: View {
     let games: [Game]
     @Binding var focused: Game?
     let isActive: Bool
     let actions: GameActions
+    var bannerMode: Bool = false
+    var previews: Bool = true
 
     @EnvironmentObject private var controller: ControllerManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @State private var selectedIndex = 0
+    @State private var fullscreenGame: Game?
 
     var body: some View {
         GeometryReader { geo in
-            let tileHeight = max(120, min(geo.size.height * 0.55, 440))
-            let tileWidth = tileHeight * 0.75
-
-            VStack(spacing: 16) {
-                Spacer(minLength: 0)
-
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 24) {
-                            ForEach(Array(games.enumerated()), id: \.element.persistentModelID) { index, game in
-                                CoverTile(game: game, isSelected: index == selectedIndex)
-                                    .frame(width: tileWidth, height: tileHeight)
-                                    .scaleEffect(index == selectedIndex ? 1.0 : 0.8)
-                                    .opacity(index == selectedIndex ? 1.0 : 0.75)
-                                    .id(index)
-                                    .onTapGesture {
-                                        if index == selectedIndex {
-                                            actions.open(game)
-                                        } else {
-                                            selectedIndex = index
-                                        }
-                                    }
-                                    .gameContextMenu(game, actions)
-                            }
-                        }
-                        .padding(.horizontal, max(0, (geo.size.width - tileWidth) / 2))
-                        .frame(height: tileHeight * 1.12)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selectedIndex)
-                    }
-                    .onAppear { proxy.scrollTo(selectedIndex, anchor: .center) }
-                    .onChange(of: selectedIndex) { _, newValue in
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                            proxy.scrollTo(newValue, anchor: .center)
-                        }
-                    }
+            Group {
+                if bannerMode {
+                    bannerLayout(size: geo.size)
+                } else {
+                    backgroundLayout(size: geo.size)
                 }
-
-                if let game = games[safe: selectedIndex] {
-                    VStack(spacing: 6) {
-                        Text(game.name)
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                        Text(game.playSummary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Button {
-                            actions.launch(game)
-                        } label: {
-                            Label("Play", systemImage: "play.fill")
-                                .font(.headline)
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .overlay(alignment: .trailing) {
-                            GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
-                                .offset(x: 52)
-                        }
-                        .padding(.top, 6)
-                    }
-                    .padding(.horizontal)
-                }
-
-                Spacer(minLength: 0)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .onAppear { focused = games[safe: selectedIndex] }
         .onChange(of: selectedIndex) { focused = games[safe: selectedIndex] }
         .onChange(of: games.map(\.persistentModelID)) { reselect() }
+        .fullScreenCover(item: $fullscreenGame) { game in
+            FullscreenVideoView(game: game, onPlayGame: actions.launch)
+                .environmentObject(controller)
+        }
         .onReceive(controller.events) { input in
-            guard isActive else { return }
+            guard isActive, fullscreenGame == nil else { return }
             switch input {
             case .left: selectedIndex = max(0, selectedIndex - 1)
             case .right: selectedIndex = min(max(games.count - 1, 0), selectedIndex + 1)
             case .a: if let game = games[safe: selectedIndex] { actions.launch(game) }
             case .y: if let game = games[safe: selectedIndex] { actions.details(game) }
             default: break
+            }
+        }
+    }
+
+    // MARK: - Full background (video behind everything)
+
+    private func backgroundLayout(size: CGSize) -> some View {
+        let tileHeight = max(120, min(size.height * 0.55, 440))
+
+        return VStack(spacing: 16) {
+            Spacer(minLength: 0)
+            coverRow(tileHeight: tileHeight, width: size.width)
+            if let game = games[safe: selectedIndex] {
+                VStack(spacing: 6) {
+                    Text(game.name)
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text(game.playSummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    playButtons(game)
+                        .padding(.top, 6)
+                }
+                .padding(.horizontal)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - Top banner (video in a wide band, covers below)
+
+    private func bannerLayout(size: CGSize) -> some View {
+        let horizontalPadding: CGFloat = size.width > 700 ? 28 : 16
+        let bannerHeight = max(200, size.height * 0.58)
+        let tileHeight = max(100, min(size.height * 0.30, 300))
+
+        return VStack(spacing: 12) {
+            if let game = games[safe: selectedIndex] {
+                banner(game, height: bannerHeight)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, 8)
+            }
+            coverRow(tileHeight: tileHeight, width: size.width)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func banner(_ game: Game, height: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let intensity = AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion)
+
+        return ZStack(alignment: .bottomLeading) {
+            // Artwork under the video: background image, else colours from the cover.
+            Group {
+                if let image = game.backdropImage {
+                    KenBurnsImage(image: image, intensity: intensity)
+                } else {
+                    AmbienceView(colors: GamePalette.colors(for: game), intensity: intensity)
+                }
+            }
+            .id(game.persistentModelID)
+            .transition(.opacity)
+
+            if previews {
+                VideoPreviewLayer(game: game, showsGradient: false)
+            }
+
+            LinearGradient(stops: [
+                .init(color: .black.opacity(0.85), location: 0),
+                .init(color: .black.opacity(0.3), location: 0.45),
+                .init(color: .clear, location: 0.75),
+            ], startPoint: .bottom, endPoint: .top)
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(game.name)
+                    .font(.system(size: height > 360 ? 40 : 28, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text([game.platform, game.playSummary].map(\.trimmed).filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                HStack(spacing: 10) {
+                    Button {
+                        actions.launch(game)
+                    } label: {
+                        Label("Play", systemImage: "play.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.glassProminent)
+                    GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
+                    if game.videoURL != nil {
+                        GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
+                            fullscreenGame = game
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(24)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.white.opacity(0.14)) }
+        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+        .contentShape(shape)
+        .onTapGesture { actions.open(game) }
+        .animation(.easeInOut(duration: 0.35), value: game.persistentModelID)
+    }
+
+    // MARK: - Shared pieces
+
+    private func coverRow(tileHeight: CGFloat, width: CGFloat) -> some View {
+        let tileWidth = tileHeight * 0.75
+
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: bannerMode ? 18 : 24) {
+                    ForEach(Array(games.enumerated()), id: \.element.persistentModelID) { index, game in
+                        CoverTile(game: game, isSelected: index == selectedIndex, cornerRadius: bannerMode ? 16 : 22)
+                            .frame(width: tileWidth, height: tileHeight)
+                            .scaleEffect(index == selectedIndex ? 1.0 : 0.82)
+                            .opacity(index == selectedIndex ? 1.0 : 0.75)
+                            .id(index)
+                            .onTapGesture {
+                                if index == selectedIndex {
+                                    actions.open(game)
+                                } else {
+                                    selectedIndex = index
+                                }
+                            }
+                            .gameContextMenu(game, actions)
+                    }
+                }
+                .padding(.horizontal, max(0, (width - tileWidth) / 2))
+                .frame(height: tileHeight * 1.12)
+                .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selectedIndex)
+            }
+            .onAppear { proxy.scrollTo(selectedIndex, anchor: .center) }
+            .onChange(of: selectedIndex) { _, newValue in
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    proxy.scrollTo(newValue, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private func playButtons(_ game: Game) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                actions.launch(game)
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.headline)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.glassProminent)
+            GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
+            if game.videoURL != nil {
+                GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
+                    fullscreenGame = game
+                }
             }
         }
     }

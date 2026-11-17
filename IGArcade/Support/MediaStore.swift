@@ -1,5 +1,6 @@
 import UIKit
 import ImageIO
+import AVFoundation
 import CryptoKit
 import CoreTransferable
 import UniformTypeIdentifiers
@@ -67,9 +68,41 @@ enum MediaStore {
 
     // MARK: - Remote screenshots (disk cached, work offline once loaded)
 
+    /// Screenshots you added yourself. Stored as "local:<file name>" so they survive app updates.
+    static var screenshotsDirectory: URL {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Screenshots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    static func saveScreenshot(_ data: Data) -> String? {
+        guard let processed = ImageProcessor.coverData(from: data, maxDimension: 2000) else { return nil }
+        let name = "\(UUID().uuidString).jpg"
+        do {
+            try processed.write(to: screenshotsDirectory.appendingPathComponent(name), options: .atomic)
+            return "local:\(name)"
+        } catch {
+            return nil
+        }
+    }
+
+    static func deleteScreenshot(_ reference: String) {
+        guard reference.hasPrefix("local:") else { return }
+        try? FileManager.default.removeItem(at: screenshotsDirectory.appendingPathComponent(String(reference.dropFirst(6))))
+    }
+
+    /// Loads an App Store screenshot (disk cached) or one of your own ("local:").
     static func remoteImage(_ urlString: String, maxPixel: CGFloat = 1600) async -> UIImage? {
         let cacheKey = "remote-\(urlString)-\(Int(maxPixel))" as NSString
         if let cached = memory.object(forKey: cacheKey) { return cached }
+
+        if urlString.hasPrefix("local:") {
+            let file = screenshotsDirectory.appendingPathComponent(String(urlString.dropFirst(6)))
+            guard let data = try? Data(contentsOf: file), let image = downsample(data, maxPixel: maxPixel) else { return nil }
+            memory.setObject(image, forKey: cacheKey, cost: cost(of: image))
+            return image
+        }
 
         let file = cacheDirectory.appendingPathComponent(hash(urlString) + ".img")
         var data = try? Data(contentsOf: file)
@@ -88,6 +121,25 @@ enum MediaStore {
     }
 
     // MARK: - Videos
+
+    /// First frame of a local video, saved to disk so it shows instantly next time.
+    static func posterFrame(for videoURL: URL) async -> UIImage? {
+        let cacheKey = "poster-\(videoURL.lastPathComponent)" as NSString
+        if let cached = memory.object(forKey: cacheKey) { return cached }
+        let file = cacheDirectory.appendingPathComponent("poster-\(videoURL.lastPathComponent).jpg")
+        if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
+            memory.setObject(image, forKey: cacheKey, cost: cost(of: image))
+            return image
+        }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: videoURL))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1600, height: 1600)
+        guard let frame = try? await generator.image(at: .zero).image else { return nil }
+        let image = UIImage(cgImage: frame)
+        if let jpeg = image.jpegData(compressionQuality: 0.8) { try? jpeg.write(to: file, options: .atomic) }
+        memory.setObject(image, forKey: cacheKey, cost: cost(of: image))
+        return image
+    }
 
     static func videoFileURL(named name: String) -> URL? {
         guard !name.isEmpty else { return nil }

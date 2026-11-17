@@ -21,6 +21,7 @@ struct GameDetailView: View {
     @State private var expanded = false
     @State private var isRefreshing = false
     @State private var viewer: GalleryIndex?
+    @State private var showFullscreen = false
 
     struct GalleryIndex: Identifiable {
         let id: Int
@@ -66,6 +67,10 @@ struct GameDetailView: View {
         }
         .fullScreenCover(item: $viewer) { index in
             ScreenshotViewer(urls: game.screenshotURLs, start: index.id)
+        }
+        .fullScreenCover(isPresented: $showFullscreen) {
+            FullscreenVideoView(game: game, onPlayGame: actions.launch)
+                .environmentObject(controller)
         }
         .task {
             guard autoMedia, !game.bundleID.trimmed.isEmpty else { return }
@@ -120,6 +125,11 @@ struct GameDetailView: View {
                         }
                         .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
                         GlassIconButton(symbol: "pencil", label: "Edit") { showEditor = true }
+                        if game.videoURL != nil {
+                            GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
+                                showFullscreen = true
+                            }
+                        }
                     }
                     .padding(.top, 4)
                 }
@@ -235,23 +245,30 @@ struct GameDetailView: View {
                     withAnimation(.snappy) { expanded.toggle() }
                 }
                 .font(.subheadline.weight(.semibold))
-            } else if !game.bundleID.trimmed.isEmpty {
-                Text("No description yet.")
-                    .foregroundStyle(.secondary)
-                Button {
-                    Task {
-                        isRefreshing = true
-                        await MediaFetcher.refresh(game, force: true)
-                        isRefreshing = false
-                    }
-                } label: {
-                    Label("Get App Store info", systemImage: "arrow.down.circle")
-                }
-                .buttonStyle(.glass)
-                .disabled(isRefreshing)
             } else {
-                Text("Link this game to the App Store in Edit to get its description, screenshots and preview video.")
+                Text("No description yet. Tap Edit to write one and add screenshots.")
                     .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Button {
+                        showEditor = true
+                    } label: {
+                        Label("Add description", systemImage: "square.and.pencil")
+                    }
+                    .buttonStyle(.glass)
+                    if !game.bundleID.trimmed.isEmpty {
+                        Button {
+                            Task {
+                                isRefreshing = true
+                                await MediaFetcher.refresh(game, force: true)
+                                isRefreshing = false
+                            }
+                        } label: {
+                            Label("Look up on App Store", systemImage: "arrow.down.circle")
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(isRefreshing)
+                    }
+                }
             }
         }
     }
@@ -298,6 +315,7 @@ struct GameDetailView: View {
             if input == .b { viewer = nil }
             return
         }
+        if showFullscreen { return }
         switch input {
         case .a: actions.launch(game)
         case .b: dismiss()

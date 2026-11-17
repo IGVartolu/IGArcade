@@ -22,6 +22,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
     @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
     @AppStorage(AppSettings.previewSound) private var previewSound = true
+    @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
 
     @State private var exportDocument: BackupDocument?
     @State private var showExporter = false
@@ -56,6 +57,16 @@ struct SettingsView: View {
                     Text("Background")
                 } footer: {
                     Text("Game screenshot uses each game's background image. Games without one show colour ambience.")
+                }
+
+                Section {
+                    optionPicker(selection: $videoPositionRaw, options: VideoPosition.allCases.map {
+                        OptionItem(id: $0.rawValue, title: $0.title, subtitle: $0.subtitle, icon: $0.icon)
+                    })
+                } header: {
+                    Text("Video position")
+                } footer: {
+                    Text("Applies to the Console carousel. Tap the full-screen button next to Play to watch a video full screen.")
                 }
 
                 previewsSection

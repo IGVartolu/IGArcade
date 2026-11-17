@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import Combine
+import UIKit
 
 /// One shared, looping player for all game previews (muted unless Preview sound is on).
 /// Only one video decodes at a time, which keeps memory, battery and heat low.
@@ -16,15 +17,19 @@ final class PreviewPlayer: ObservableObject {
     private var currentGameID: UUID?
     private var currentURL: URL?
     private var isSuspended = false
+    private var soundEnabled = false
+    private var fadeTimer: Timer?
 
     private init() {
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
-        player.automaticallyWaitsToMinimizeStalling = true
     }
 
     func setSound(_ enabled: Bool) {
+        soundEnabled = enabled
         player.isMuted = !enabled
+        if !enabled { fadeTimer?.invalidate() }
+        player.volume = 1
     }
 
     func play(_ url: URL, for gameID: UUID) {
@@ -40,6 +45,10 @@ final class PreviewPlayer: ObservableObject {
         // Previews sit behind the UI, so 720p is plenty and saves data and decoding power.
         item.preferredPeakBitRate = 3_000_000
         item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
+        // Start as soon as anything is decoded: local files immediately, streams with a short buffer.
+        item.preferredForwardBufferDuration = url.isFileURL ? 0 : 2
+        player.automaticallyWaitsToMinimizeStalling = !url.isFileURL
+        player.volume = soundEnabled ? 0 : 1
         looper = AVPlayerLooper(player: player, templateItem: item)
 
         statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
@@ -47,9 +56,26 @@ final class PreviewPlayer: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.currentGameID == gameID, self.readyGameID != gameID else { return }
                 self.readyGameID = gameID
+                self.fadeInSound()
             }
         }
         if !isSuspended { player.play() }
+    }
+
+    /// Sound rises from silent to full over one second.
+    private func fadeInSound() {
+        fadeTimer?.invalidate()
+        guard soundEnabled else {
+            player.volume = 1
+            return
+        }
+        let start = Date()
+        player.volume = 0
+        fadeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
+            let progress = min(1, Date().timeIntervalSince(start) / 1.0)
+            self?.player.volume = Float(progress * progress)
+            if progress >= 1 { timer.invalidate() }
+        }
     }
 
     /// Stops unless this game is already the one playing.
@@ -58,6 +84,8 @@ final class PreviewPlayer: ObservableObject {
     }
 
     func stop() {
+        fadeTimer?.invalidate()
+        fadeTimer = nil
         statusObservation?.invalidate()
         statusObservation = nil
         looper?.disableLooping()
@@ -67,6 +95,17 @@ final class PreviewPlayer: ObservableObject {
         currentGameID = nil
         currentURL = nil
         if readyGameID != nil { readyGameID = nil }
+    }
+
+    var isPlaying: Bool { player.rate != 0 }
+
+    /// Pause and play from the full-screen player.
+    func togglePause() {
+        if player.rate == 0 {
+            if !isSuspended { player.play() }
+        } else {
+            player.pause()
+        }
     }
 
     /// App went to the background or a game launched.
@@ -84,17 +123,19 @@ final class PreviewPlayer: ObservableObject {
 /// Shows an AVPlayer's video, filling the view.
 struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
+    var gravity: AVLayerVideoGravity = .resizeAspectFill
 
     func makeUIView(context: Context) -> PlayerUIView {
         let view = PlayerUIView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.videoGravity = gravity
         view.isUserInteractionEnabled = false
         return view
     }
 
     func updateUIView(_ view: PlayerUIView, context: Context) {
         if view.playerLayer.player !== player { view.playerLayer.player = player }
+        if view.playerLayer.videoGravity != gravity { view.playerLayer.videoGravity = gravity }
     }
 
     static func dismantleUIView(_ view: PlayerUIView, coordinator: ()) {
@@ -107,44 +148,60 @@ struct PlayerLayerView: UIViewRepresentable {
     }
 }
 
-/// Plays the game's preview video behind the UI, fading in once frames arrive.
-/// Stops the previous video straight away when another game is selected.
+/// Plays the game's preview video, starting the moment the game is selected.
+/// For your own videos the first frame shows instantly while the video loads.
 struct VideoPreviewLayer: View {
     let game: Game
-    var delay: Double = 0.8
+    var delay: Double = 0
     /// Changing this restarts the preview (for example after the detail screen closes).
     var token: Int = 0
+    /// Dark fade for text on top; off when the caller draws its own.
+    var showsGradient: Bool = true
 
     @ObservedObject private var preview = PreviewPlayer.shared
+    @State private var poster: UIImage?
 
     var body: some View {
         let showing = preview.readyGameID == game.uuid
 
         ZStack {
+            if let poster, !showing {
+                Color.clear
+                    .overlay { Image(uiImage: poster).resizable().scaledToFill() }
+                    .clipped()
+            }
             if showing {
                 PlayerLayerView(player: preview.player)
                     .transition(.opacity)
+            }
+            if (showing || poster != nil) && showsGradient {
                 LinearGradient(stops: [
                     .init(color: .black.opacity(0.85), location: 0),
                     .init(color: .black.opacity(0.35), location: 0.4),
                     .init(color: .black.opacity(0.1), location: 0.7),
                     .init(color: .black.opacity(0.45), location: 1),
                 ], startPoint: .bottom, endPoint: .top)
-                .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.8), value: showing)
+        .animation(.easeInOut(duration: 0.35), value: showing)
         .allowsHitTesting(false)
         .task(id: "\(game.uuid.uuidString)-\(token)") {
             let player = PreviewPlayer.shared
             player.stop(unless: game.uuid)
+            poster = nil
             guard let url = game.videoURL else {
                 player.stop()
                 return
             }
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled else { return }
+            }
             player.play(url, for: game.uuid)
+            if url.isFileURL {
+                let frame = await MediaStore.posterFrame(for: url)
+                if !Task.isCancelled { poster = frame }
+            }
         }
     }
 }

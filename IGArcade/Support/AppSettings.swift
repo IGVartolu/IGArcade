@@ -15,14 +15,43 @@ enum AppSettings {
     static let tapOpensDetails = "tapOpensDetails"
     static let bootAnimation = "bootAnimation"
     static let previewSound = "previewSound"
+    static let videoPosition = "videoPosition"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
+        videoPosition,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.
     static var isLowPower: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
+}
+
+/// Where the preview video plays in the Console carousel.
+enum VideoPosition: String, CaseIterable, Identifiable {
+    case background, banner
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .background: return "Full background"
+        case .banner: return "Top banner"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .background: return "Video fills the screen behind the covers"
+        case .banner: return "Video in a wide band above the covers"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .background: return "rectangle.inset.filled"
+        case .banner: return "rectangle.tophalf.inset.filled"
+        }
+    }
 }
 
 enum AnimationIntensity: String, CaseIterable, Identifiable {
