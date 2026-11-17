@@ -50,9 +50,24 @@ enum Launcher {
     /// Returns an empty list when iOS doesn't share it with IG Arcade.
     static func installedApps() -> [InstalledApp] {
         guard let workspace = defaultWorkspace() else { return [] }
-        let selector = NSSelectorFromString("allInstalledApplications")
-        guard workspace.responds(to: selector),
-              let list = workspace.perform(selector)?.takeUnretainedValue() as? [NSObject] else { return [] }
+
+        // iOS versions differ in which of these still return anything to a normal app.
+        var list: [NSObject] = []
+        for name in ["allInstalledApplications", "allApplications"] where list.isEmpty {
+            let selector = NSSelectorFromString(name)
+            if workspace.responds(to: selector),
+               let result = workspace.perform(selector)?.takeUnretainedValue() as? [NSObject] {
+                list = result
+            }
+        }
+        if list.isEmpty {
+            let selector = NSSelectorFromString("applicationsOfType:")
+            if let type = object_getClass(workspace), let method = class_getInstanceMethod(type, selector) {
+                typealias OfTypeFn = @convention(c) (AnyObject, Selector, UInt32) -> AnyObject?
+                let call = unsafeBitCast(method_getImplementation(method), to: OfTypeFn.self)
+                list = (call(workspace, selector, 0) as? [NSObject]) ?? []
+            }
+        }
 
         let ownID = Bundle.main.bundleIdentifier
         var apps: [InstalledApp] = []
@@ -64,6 +79,37 @@ enum Launcher {
             apps.append(InstalledApp(bundleID: bundleID, name: name))
         }
         return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Asks iOS about one app ID. true = installed, false = not installed,
+    /// nil = iOS doesn't answer this question for IG Arcade.
+    static func isInstalled(bundleID: String) -> Bool? {
+        let id = bundleID.trimmed
+        guard !id.isEmpty, let proxyClass = NSClassFromString("LSApplicationProxy") else { return nil }
+        let selector = NSSelectorFromString("applicationProxyForIdentifier:")
+        guard let method = class_getClassMethod(proxyClass, selector) else { return nil }
+        typealias ProxyFn = @convention(c) (AnyClass, Selector, NSString) -> AnyObject?
+        let makeProxy = unsafeBitCast(method_getImplementation(method), to: ProxyFn.self)
+        guard let proxy = makeProxy(proxyClass, selector, id as NSString) as? NSObject else { return false }
+
+        if let installed = bool(proxy, "isInstalled") { return installed }
+        let stateSelector = NSSelectorFromString("appState")
+        if proxy.responds(to: stateSelector),
+           let state = proxy.perform(stateSelector)?.takeUnretainedValue() as? NSObject,
+           let installed = bool(state, "isInstalled") {
+            return installed
+        }
+        return nil
+    }
+
+    /// Whether isInstalled(bundleID:) gives real answers on this device (Safari is always installed).
+    static let canCheckInstalled: Bool = isInstalled(bundleID: "com.apple.mobilesafari") == true
+
+    private static func bool(_ object: NSObject, _ key: String) -> Bool? {
+        let selector = NSSelectorFromString(key)
+        guard let type = object_getClass(object), let method = class_getInstanceMethod(type, selector) else { return nil }
+        typealias BoolFn = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(method_getImplementation(method), to: BoolFn.self)(object, selector)
     }
 
     private static func string(_ object: NSObject, _ key: String) -> String? {

@@ -40,7 +40,18 @@ struct GameEditorView: View {
     @State private var saved = false
     @State private var showInstalledApps = false
 
-    private enum ImportTarget { case cover, backdrop, video }
+    private enum ImportTarget { case cover, backdrop, video, ipa }
+
+    @State private var ipaMessage: String?
+    @State private var isReadingIPA = false
+
+    private var importTypes: [UTType] {
+        switch importTarget {
+        case .video: return [.movie]
+        case .ipa: return [UTType(filenameExtension: "ipa") ?? .data, .zip, .data]
+        default: return [.image]
+        }
+    }
 
     private let platformSuggestions = ["iOS", "Cloud", "Nintendo DS", "Nintendo 3DS", "Game Boy Advance", "Nintendo Switch",
                                        "Nintendo 64", "SNES", "PlayStation", "PSP", "PlayStation 2", "Xbox", "PC", "Web"]
@@ -95,9 +106,13 @@ struct GameEditorView: View {
             .onChange(of: backdropItem) { _, item in loadPhoto(item, into: .backdrop) }
             .onChange(of: videoItem) { _, item in loadVideo(item) }
             .fileImporter(isPresented: Binding(get: { importTarget != nil }, set: { if !$0 { importTarget = nil } }),
-                          allowedContentTypes: importTarget == .video ? [.movie] : [.image]) { result in
+                          allowedContentTypes: importTypes) { result in
                 let target = importTarget
                 guard case .success(let url) = result, let target else { return }
+                if target == .ipa {
+                    readIPA(url)
+                    return
+                }
                 let accessing = url.startAccessingSecurityScopedResource()
                 defer { if accessing { url.stopAccessingSecurityScopedResource() } }
                 if target == .video {
@@ -157,6 +172,14 @@ struct GameEditorView: View {
                             Text(app.sellerName ?? app.bundleId).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
+                        if Launcher.canCheckInstalled, Launcher.isInstalled(bundleID: app.bundleId) == true {
+                            Text("Installed")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.green)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(.green.opacity(0.15), in: Capsule())
+                        }
                         if app.bundleId == bundleID.trimmed {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accentAlt)
                         }
@@ -333,8 +356,53 @@ struct GameEditorView: View {
             if let processed = ImageProcessor.coverData(from: data) { coverData = processed }
         case .backdrop:
             if let processed = ImageProcessor.coverData(from: data, maxDimension: 1600) { backdropData = processed }
-        case .video:
+        case .video, .ipa:
             break
+        }
+    }
+
+    // MARK: - IPA
+
+    private func readIPA(_ url: URL) {
+        isReadingIPA = true
+        ipaMessage = nil
+        Task {
+            let result: Result<IPAInfo, Error> = await Task.detached(priority: .userInitiated) {
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                return Result { try IPAReader.read(url: url) }
+            }.value
+            isReadingIPA = false
+            switch result {
+            case .success(let info):
+                bundleID = info.bundleID
+                if name.trimmed.isEmpty, let appName = info.name { name = appName }
+                if platform.trimmed.isEmpty { platform = "iOS" }
+                if coverData == nil, let icon = info.icon { coverData = ImageProcessor.coverData(from: icon) }
+                if searchTerm.trimmed.isEmpty { searchTerm = info.name ?? "" }
+                let version = info.version.map { " \($0)" } ?? ""
+                ipaMessage = "Read \(info.bundleID) from \(info.name ?? url.lastPathComponent)\(version)."
+                testMessage = nil
+            case .failure(let error):
+                ipaMessage = error.localizedDescription
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var installedStatus: some View {
+        let id = bundleID.trimmed
+        if !id.isEmpty, Launcher.canCheckInstalled {
+            if Launcher.isInstalled(bundleID: id) == true {
+                Label("Installed on this iPad", systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.green)
+            } else {
+                Label("Not found on this iPad. If your sideloading app changed the ID when signing, use the ID it shows.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
         }
     }
 
@@ -442,6 +510,23 @@ struct GameEditorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.body.monospaced())
+                installedStatus
+            }
+            Button {
+                importTarget = .ipa
+            } label: {
+                if isReadingIPA {
+                    HStack {
+                        ProgressView()
+                        Text("Reading IPA…")
+                    }
+                } else {
+                    Label("Read app ID from IPA file", systemImage: "doc.zipper")
+                }
+            }
+            .disabled(isReadingIPA)
+            if let ipaMessage {
+                Text(ipaMessage).font(.footnote).foregroundStyle(.secondary)
             }
             Button {
                 showInstalledApps = true

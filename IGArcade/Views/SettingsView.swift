@@ -33,6 +33,7 @@ struct SettingsView: View {
     @State private var videosSize: Int64 = 0
     @State private var confirmClearCache = false
     @State private var refreshProgress: (done: Int, total: Int)?
+    @State private var idProgress: (done: Int, total: Int)?
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -70,12 +71,29 @@ struct SettingsView: View {
                     }
                     Button {
                         let count = Launcher.installedApps().count
-                        message = count > 0
+                        let list = count > 0
                             ? "iOS shares the app list: IG Arcade sees \(count) installed apps. Use \"Choose from installed apps\" in Edit."
-                            : "iOS doesn't share the app list with IG Arcade. Type the app ID yourself; your sideloading app usually shows it."
+                            : "iOS doesn't share the full app list."
+                        let check = Launcher.canCheckInstalled
+                            ? "IG Arcade can check single app IDs, so \"Find app IDs automatically\" and the Installed labels work."
+                            : "iOS doesn't answer single app ID checks either. Use \"Read app ID from IPA file\" in Edit, or type the ID."
+                        message = "\(list) \(check)"
                     } label: {
-                        Label("Check installed apps list", systemImage: "square.grid.3x3.square")
+                        Label("Check what iOS allows", systemImage: "checklist")
                     }
+                    Button {
+                        Task { await findAppIDs() }
+                    } label: {
+                        if let progress = idProgress {
+                            HStack {
+                                ProgressView()
+                                Text("Checking \(progress.done) of \(progress.total)")
+                            }
+                        } else {
+                            Label("Find app IDs automatically", systemImage: "wand.and.stars")
+                        }
+                    }
+                    .disabled(idProgress != nil)
                 } header: {
                     Text("Launching")
                 } footer: {
@@ -272,6 +290,43 @@ struct SettingsView: View {
     }
 
     // MARK: - Actions
+
+    /// For games without an app ID: searches the App Store by name and keeps a result only
+    /// when iOS confirms that app ID is installed on this iPad, so it never guesses wrong.
+    private func findAppIDs() async {
+        let targets = games.filter { $0.bundleID.trimmed.isEmpty }
+        guard !targets.isEmpty else {
+            message = "All games already have an app ID."
+            return
+        }
+        guard Launcher.canCheckInstalled else {
+            message = "iOS doesn't let IG Arcade check which apps are installed, so app IDs can't be found automatically. Open a game, tap Edit, and use \"Read app ID from IPA file\" or type the ID."
+            return
+        }
+        let installed = Launcher.installedApps()
+        var found: [String] = []
+        idProgress = (0, targets.count)
+        for (index, game) in targets.enumerated() {
+            if let match = installed.first(where: { $0.name.localizedCaseInsensitiveCompare(game.name) == .orderedSame }) {
+                game.bundleID = match.bundleID
+                found.append(game.name)
+            } else if let results = try? await AppStoreSearch.search(game.name),
+                      let match = results.first(where: { Launcher.isInstalled(bundleID: $0.bundleId) == true }) {
+                game.bundleID = match.bundleId
+                if game.platform.trimmed.isEmpty { game.platform = "iOS" }
+                found.append(game.name)
+            }
+            idProgress = (index + 1, targets.count)
+        }
+        try? context.save()
+        idProgress = nil
+        let missing = targets.count - found.count
+        if found.isEmpty {
+            message = "No app IDs found. Sideloaded games often have a changed ID; open the game, tap Edit, and use \"Read app ID from IPA file\" or type the ID from FlareStore."
+        } else {
+            message = "Found app IDs for \(found.joined(separator: ", "))." + (missing > 0 ? " \(missing) game(s) still need one: use \"Read app ID from IPA file\" in Edit." : "")
+        }
+    }
 
     /// Safari is always installed, so this shows whether iOS allows opening apps by ID at all.
     private func testDirectLaunch() {
