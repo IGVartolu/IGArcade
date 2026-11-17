@@ -1,0 +1,188 @@
+import SwiftUI
+import SwiftData
+
+enum Theme {
+    static let accent = Color(red: 0.49, green: 0.42, blue: 1.0)
+    static let accentAlt = Color(red: 0.0, green: 0.82, blue: 1.0)
+    static let accentGradient = LinearGradient(colors: [accentAlt, accent], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let backgroundTop = Color(red: 0.07, green: 0.05, blue: 0.16)
+    static let backgroundBottom = Color(red: 0.01, green: 0.01, blue: 0.04)
+
+    private static let placeholderPalettes: [[Color]] = [
+        [Color(red: 0.36, green: 0.20, blue: 0.95), Color(red: 0.10, green: 0.05, blue: 0.35)],
+        [Color(red: 0.00, green: 0.65, blue: 0.90), Color(red: 0.02, green: 0.15, blue: 0.35)],
+        [Color(red: 0.95, green: 0.20, blue: 0.55), Color(red: 0.30, green: 0.03, blue: 0.25)],
+        [Color(red: 0.10, green: 0.80, blue: 0.55), Color(red: 0.02, green: 0.22, blue: 0.20)],
+        [Color(red: 1.00, green: 0.55, blue: 0.15), Color(red: 0.35, green: 0.08, blue: 0.05)],
+    ]
+
+    /// Stable colour per game name for games without a cover.
+    static func placeholder(for name: String) -> LinearGradient {
+        let sum = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        let colors = placeholderPalettes[sum % placeholderPalettes.count]
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+enum LayoutMode: String, CaseIterable, Identifiable {
+    case carousel, grid
+    var id: String { rawValue }
+    var title: String { self == .carousel ? "Carousel" : "Grid" }
+    var icon: String { self == .carousel ? "rectangle.stack.fill" : "square.grid.3x3.fill" }
+}
+
+enum HomeTab: String, CaseIterable, Identifiable {
+    case all, recent
+    var id: String { rawValue }
+    var title: String { self == .all ? "All Games" : "Recent" }
+}
+
+/// Dark gradient with the selected game's cover blurred behind everything.
+struct ArcadeBackground: View {
+    let game: Game?
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Theme.backgroundTop, Theme.backgroundBottom], startPoint: .top, endPoint: .bottom)
+
+            if let image = game?.coverImage {
+                Color.clear
+                    .overlay {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
+                    .blur(radius: 50)
+                    .opacity(0.5)
+                    .id(game?.persistentModelID)
+                    .transition(.opacity)
+            }
+
+            RadialGradient(colors: [Theme.accent.opacity(0.35), .clear], center: .bottom, startRadius: 0, endRadius: 650)
+            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.45), value: game?.persistentModelID)
+    }
+}
+
+struct CoverTile: View {
+    let game: Game
+    let isSelected: Bool
+    var cornerRadius: CGFloat = 22
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        Rectangle()
+            .fill(Theme.placeholder(for: game.name))
+            .overlay {
+                if let image = game.coverImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "gamecontroller.fill")
+                            .font(.system(size: 34))
+                        Text(game.name)
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(12)
+                }
+            }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(
+                    isSelected ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.white.opacity(0.12)),
+                    lineWidth: isSelected ? 4 : 1
+                )
+            }
+            .shadow(color: isSelected ? Theme.accent.opacity(0.7) : .black.opacity(0.45),
+                    radius: isSelected ? 22 : 10,
+                    y: isSelected ? 0 : 6)
+            .contentShape(shape)
+    }
+}
+
+struct ControllerHintBar: View {
+    var body: some View {
+        HStack(spacing: 18) {
+            hint("a.circle.fill", "Play")
+            hint("y.circle.fill", "Edit")
+            hint("x.circle.fill", "Add")
+            hint("l1.rectangle.roundedbottom.fill", "Tabs")
+        }
+        .font(.footnote.weight(.semibold))
+        .lineLimit(1)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    private func hint(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.body)
+            Text(title)
+        }
+    }
+}
+
+struct EmptyStateView: View {
+    let tab: HomeTab
+    let onAdd: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: tab == .all ? "gamecontroller" : "clock.arrow.circlepath")
+                .font(.system(size: 64, weight: .light))
+                .foregroundStyle(Theme.accentGradient)
+            Text(tab == .all ? "No games yet" : "Nothing played yet")
+                .font(.title2.bold())
+            Text(tab == .all
+                 ? "Add a game by linking it to an iOS Shortcut that opens the app."
+                 : "Games you launch will show up here.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+            if tab == .all {
+                Button(action: onAdd) {
+                    Label("Add your first game", systemImage: "plus")
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+            }
+        }
+        .padding(32)
+        .glassEffect(.regular, in: .rect(cornerRadius: 32))
+        .padding()
+    }
+}
+
+/// Step-by-step help for creating the Shortcut that opens a game.
+struct ShortcutHowTo: View {
+    private let steps = [
+        "Open the Shortcuts app and tap +.",
+        "Add the \"Open App\" action and choose your game.",
+        "Rename the shortcut, for example \"Minecraft\".",
+        "In IG Arcade, enter that exact shortcut name.",
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1).").bold().foregroundStyle(Theme.accentAlt)
+                    Text(step)
+                }
+            }
+        }
+        .font(.footnote)
+    }
+}
