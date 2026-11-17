@@ -15,17 +15,29 @@ struct BackupFile: Codable {
         var createdAt: Date
         var lastPlayed: Date?
         var playCount: Int
+        // Added in 1.2; optional so older backups still import.
+        var isFavorite: Bool?
+        var platform: String?
+        var appStoreID: Int?
+        var screenshotURLs: [String]?
+        var developer: String?
+        var genre: String?
+        var appDescription: String?
+        var rating: Double?
+        var ratingCount: Int?
+        var ageRating: String?
+        var previewVideoURL: String?
     }
 
     var app = "IG Arcade"
-    var version = 1
+    var version = 2
     var exportedAt: Date
     var settings: [String: String]
     var games: [GameRecord]
 }
 
 enum BackupService {
-    static let settingKeys = ["layoutMode", "backgroundStyle", "showControllerHints", "directLaunch"]
+    static let settingKeys = AppSettings.backupKeys
 
     static func export(games: [Game]) throws -> Data {
         let defaults = UserDefaults.standard
@@ -39,7 +51,11 @@ enum BackupService {
             BackupFile.GameRecord(uuid: game.uuid, name: game.name, shortcutName: game.shortcutName,
                                   bundleID: game.bundleID, urlScheme: game.urlScheme,
                                   cover: game.coverData, backdrop: game.backdropData,
-                                  createdAt: game.createdAt, lastPlayed: game.lastPlayed, playCount: game.playCount)
+                                  createdAt: game.createdAt, lastPlayed: game.lastPlayed, playCount: game.playCount,
+                                  isFavorite: game.isFavorite, platform: game.platform, appStoreID: game.appStoreID,
+                                  screenshotURLs: game.screenshotURLs, developer: game.developer, genre: game.genre,
+                                  appDescription: game.appDescription, rating: game.rating, ratingCount: game.ratingCount,
+                                  ageRating: game.ageRating, previewVideoURL: game.previewVideoURL)
         }
         let file = BackupFile(exportedAt: .now, settings: settings, games: records)
         let encoder = JSONEncoder()
@@ -84,6 +100,17 @@ enum BackupService {
             game.createdAt = record.createdAt
             game.lastPlayed = record.lastPlayed
             game.playCount = record.playCount
+            game.isFavorite = record.isFavorite ?? game.isFavorite
+            game.platform = record.platform ?? game.platform
+            game.appStoreID = record.appStoreID ?? game.appStoreID
+            game.screenshotURLs = record.screenshotURLs ?? game.screenshotURLs
+            game.developer = record.developer ?? game.developer
+            game.genre = record.genre ?? game.genre
+            game.appDescription = record.appDescription ?? game.appDescription
+            game.rating = record.rating ?? game.rating
+            game.ratingCount = record.ratingCount ?? game.ratingCount
+            game.ageRating = record.ageRating ?? game.ageRating
+            game.previewVideoURL = record.previewVideoURL ?? game.previewVideoURL
         }
         try? context.save()
 

@@ -3,43 +3,60 @@ import SwiftData
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// Add or edit a game: App Store lookup, images, and how it launches.
+/// Add or edit a game: App Store lookup, artwork, video, details and how it launches.
 struct GameEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
 
     let game: Game?
+    let onDeleted: (() -> Void)?
 
     @State private var name: String
+    @State private var platform: String
+    @State private var isFavorite: Bool
     @State private var bundleID: String
     @State private var urlScheme: String
     @State private var shortcutName: String
     @State private var coverData: Data?
     @State private var backdropData: Data?
+    @State private var previewVideoURL: String
+    @State private var localVideoName: String
+    @State private var linkedApp: AppStoreApp?
 
     @State private var searchTerm = ""
     @State private var results: [AppStoreApp] = []
     @State private var isSearching = false
     @State private var isDownloading = false
     @State private var searchMessage: String?
+    @State private var videoMessage: String?
 
     @State private var coverItem: PhotosPickerItem?
     @State private var backdropItem: PhotosPickerItem?
-    @State private var importTarget: ImageTarget?
+    @State private var videoItem: PhotosPickerItem?
+    @State private var importTarget: ImportTarget?
     @State private var testMessage: String?
     @State private var confirmDelete = false
+    @State private var saved = false
 
-    private enum ImageTarget { case cover, backdrop }
+    private enum ImportTarget { case cover, backdrop, video }
 
-    init(game: Game?) {
+    private let platformSuggestions = ["iOS", "Cloud", "Nintendo DS", "Nintendo 3DS", "Game Boy Advance", "Nintendo Switch",
+                                       "Nintendo 64", "SNES", "PlayStation", "PSP", "PlayStation 2", "Xbox", "PC", "Web"]
+
+    init(game: Game?, onDeleted: (() -> Void)? = nil) {
         self.game = game
+        self.onDeleted = onDeleted
         _name = State(initialValue: game?.name ?? "")
+        _platform = State(initialValue: game?.platform ?? "")
+        _isFavorite = State(initialValue: game?.isFavorite ?? false)
         _bundleID = State(initialValue: game?.bundleID ?? "")
         _urlScheme = State(initialValue: game?.urlScheme ?? "")
         _shortcutName = State(initialValue: game?.shortcutName ?? "")
         _coverData = State(initialValue: game?.coverData)
         _backdropData = State(initialValue: game?.backdropData)
+        _previewVideoURL = State(initialValue: game?.previewVideoURL ?? "")
+        _localVideoName = State(initialValue: game?.localVideoName ?? "")
         _searchTerm = State(initialValue: game?.name ?? "")
     }
 
@@ -51,12 +68,10 @@ struct GameEditorView: View {
         NavigationStack {
             Form {
                 appStoreSection
-                Section("Game") {
-                    TextField("Name", text: $name)
-                        .textInputAutocapitalization(.words)
-                }
+                gameSection
                 coverSection
                 backdropSection
+                videoSection
                 launchSection
                 if game != nil {
                     Section {
@@ -77,13 +92,18 @@ struct GameEditorView: View {
             }
             .onChange(of: coverItem) { _, item in loadPhoto(item, into: .cover) }
             .onChange(of: backdropItem) { _, item in loadPhoto(item, into: .backdrop) }
+            .onChange(of: videoItem) { _, item in loadVideo(item) }
             .fileImporter(isPresented: Binding(get: { importTarget != nil }, set: { if !$0 { importTarget = nil } }),
-                          allowedContentTypes: [.image]) { result in
+                          allowedContentTypes: importTarget == .video ? [.movie] : [.image]) { result in
                 let target = importTarget
                 guard case .success(let url) = result, let target else { return }
                 let accessing = url.startAccessingSecurityScopedResource()
                 defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url) { store(data, into: target) }
+                if target == .video {
+                    storeVideo(from: url)
+                } else if let data = try? Data(contentsOf: url) {
+                    storeImage(data, into: target)
+                }
             }
             .confirmationDialog("Delete \(name.trimmed.isEmpty ? "this game" : name.trimmed)?",
                                 isPresented: $confirmDelete,
@@ -92,6 +112,7 @@ struct GameEditorView: View {
             } message: {
                 Text("The shortcut in the Shortcuts app is not deleted.")
             }
+            .onDisappear(perform: cleanUpUnsavedVideo)
         }
     }
 
@@ -138,14 +159,14 @@ struct GameEditorView: View {
             if isDownloading {
                 HStack {
                     ProgressView()
-                    Text("Downloading cover and screenshot")
+                    Text("Getting cover, screenshot and preview video")
                         .foregroundStyle(.secondary)
                 }
             }
         } header: {
             Text("Find on the App Store")
         } footer: {
-            Text(searchMessage ?? "Fills in the app ID, cover and background image. Only the name you type is sent to Apple.")
+            Text(searchMessage ?? "Fills in the app ID, artwork, description, screenshots and preview video. Only the name you type is sent to Apple.")
         }
     }
 
@@ -167,13 +188,14 @@ struct GameEditorView: View {
     }
 
     private func apply(_ app: AppStoreApp) {
+        linkedApp = app
         bundleID = app.bundleId
         if name.trimmed.isEmpty { name = app.trackName }
+        if platform.trimmed.isEmpty { platform = "iOS" }
         results = []
         searchMessage = "Linked to \(app.trackName) (\(app.bundleId))."
         let needsCover = coverData == nil
         let needsBackdrop = backdropData == nil
-        guard needsCover || needsBackdrop else { return }
         isDownloading = true
         Task {
             if needsCover, let data = await AppStoreSearch.download(app.artworkUrl512) {
@@ -182,14 +204,41 @@ struct GameEditorView: View {
             if needsBackdrop, let data = await AppStoreSearch.download(app.bestScreenshot) {
                 backdropData = ImageProcessor.coverData(from: data, maxDimension: 1600)
             }
+            if let video = await AppStoreSearch.previewVideoURL(appID: app.trackId) {
+                previewVideoURL = video
+            }
             isDownloading = false
+        }
+    }
+
+    // MARK: - Game
+
+    private var gameSection: some View {
+        Section("Game") {
+            TextField("Name", text: $name)
+                .textInputAutocapitalization(.words)
+            HStack {
+                TextField("Platform", text: $platform)
+                    .textInputAutocapitalization(.words)
+                Menu {
+                    ForEach(platformSuggestions, id: \.self) { option in
+                        Button(option) { platform = option }
+                    }
+                } label: {
+                    Image(systemName: "chevron.up.chevron.down")
+                }
+                .accessibilityLabel("Choose a platform")
+            }
+            Toggle(isOn: $isFavorite) {
+                Label("Favourite", systemImage: "heart")
+            }
         }
     }
 
     // MARK: - Images
 
     private var coverSection: some View {
-        Section("Cover") {
+        Section {
             HStack {
                 Spacer()
                 imagePreview(coverData, width: 120, height: 160, placeholder: "photo.badge.plus")
@@ -204,9 +253,11 @@ struct GameEditorView: View {
             }
             if coverData != nil {
                 Button(role: .destructive) { coverData = nil } label: {
-                    Label("Remove cover", systemImage: "trash")
+                    Label("Remove artwork", systemImage: "trash")
                 }
             }
+        } header: {
+            Text("Artwork")
         }
     }
 
@@ -232,14 +283,14 @@ struct GameEditorView: View {
         } header: {
             Text("Background image")
         } footer: {
-            Text("Used by the Game screenshot background. A landscape screenshot from the game looks best.")
+            Text("Shown when there is no video, and by the Game screenshot background. A landscape screenshot looks best.")
         }
     }
 
     private func imagePreview(_ data: Data?, width: CGFloat, height: CGFloat, placeholder: String) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return Group {
-            if let data, let image = UIImage(data: data) {
+            if let data, let image = MediaStore.downsample(data, maxPixel: 600) {
                 Color.clear.overlay {
                     Image(uiImage: image).resizable().scaledToFill()
                 }
@@ -259,22 +310,118 @@ struct GameEditorView: View {
         .padding(.vertical, 6)
     }
 
-    private func loadPhoto(_ item: PhotosPickerItem?, into target: ImageTarget) {
+    private func loadPhoto(_ item: PhotosPickerItem?, into target: ImportTarget) {
         guard let item else { return }
         Task {
             if let data = try? await item.loadTransferable(type: Data.self) {
-                store(data, into: target)
+                storeImage(data, into: target)
             }
         }
     }
 
-    private func store(_ data: Data, into target: ImageTarget) {
+    private func storeImage(_ data: Data, into target: ImportTarget) {
         switch target {
         case .cover:
             if let processed = ImageProcessor.coverData(from: data) { coverData = processed }
         case .backdrop:
             if let processed = ImageProcessor.coverData(from: data, maxDimension: 1600) { backdropData = processed }
+        case .video:
+            break
         }
+    }
+
+    // MARK: - Video
+
+    private var videoSection: some View {
+        Section {
+            if MediaStore.videoFileURL(named: localVideoName) != nil {
+                Label("Your own video is set", systemImage: "film.fill")
+                    .foregroundStyle(Theme.accentAlt)
+            } else if !previewVideoURL.isEmpty {
+                Label("App Store preview video", systemImage: "play.rectangle.fill")
+                    .foregroundStyle(Theme.accentAlt)
+            } else {
+                Label("No video yet", systemImage: "film")
+                    .foregroundStyle(.secondary)
+            }
+
+            PhotosPicker(selection: $videoItem, matching: .videos) {
+                Label("Choose video from Photos", systemImage: "photo.on.rectangle")
+            }
+            Button { importTarget = .video } label: {
+                Label("Choose video from Files", systemImage: "folder")
+            }
+            if !localVideoName.isEmpty {
+                Button(role: .destructive) {
+                    removeLocalVideo()
+                } label: {
+                    Label("Remove your video", systemImage: "trash")
+                }
+            }
+            if let appID = linkedApp?.trackId ?? game?.appStoreID, appID > 0 {
+                Button {
+                    Task {
+                        videoMessage = "Looking for a preview video…"
+                        if let video = await AppStoreSearch.previewVideoURL(appID: appID) {
+                            previewVideoURL = video
+                            videoMessage = "Found the App Store preview video."
+                        } else {
+                            videoMessage = "This game has no App Store preview video. Add your own instead."
+                        }
+                    }
+                } label: {
+                    Label("Find App Store preview video", systemImage: "magnifyingglass")
+                }
+            }
+            if let videoMessage {
+                Text(videoMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Preview video")
+        } footer: {
+            Text("Plays muted and on a loop when the game is selected. Your own video plays offline and is used before the App Store preview.")
+        }
+    }
+
+    private func loadVideo(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        videoMessage = "Importing video…"
+        Task {
+            do {
+                if let movie = try await item.loadTransferable(type: PickedMovie.self) {
+                    storeVideo(from: movie.url)
+                    try? FileManager.default.removeItem(at: movie.url)
+                } else {
+                    videoMessage = "Couldn't read that video."
+                }
+            } catch {
+                videoMessage = "Couldn't import that video. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func storeVideo(from url: URL) {
+        do {
+            let newName = try MediaStore.importVideo(from: url)
+            // Drop an earlier unsaved pick; the saved video is replaced on Save.
+            if localVideoName != (game?.localVideoName ?? "") { MediaStore.deleteVideo(named: localVideoName) }
+            localVideoName = newName
+            videoMessage = "Video added."
+        } catch {
+            videoMessage = "Couldn't import that video. \(error.localizedDescription)"
+        }
+    }
+
+    private func removeLocalVideo() {
+        if localVideoName != (game?.localVideoName ?? "") { MediaStore.deleteVideo(named: localVideoName) }
+        localVideoName = ""
+        videoMessage = nil
+    }
+
+    /// A video picked but not saved is deleted when the editor closes.
+    private func cleanUpUnsavedVideo() {
+        guard !saved, localVideoName != (game?.localVideoName ?? "") else { return }
+        MediaStore.deleteVideo(named: localVideoName)
     }
 
     // MARK: - Launch
@@ -359,22 +506,37 @@ struct GameEditorView: View {
             target = Game(name: name.trimmed)
             context.insert(target)
         }
+        if let linkedApp { target.apply(linkedApp) }
+
         let coverChanged = target.coverData != coverData
+        if target.localVideoName != localVideoName {
+            MediaStore.deleteVideo(named: target.localVideoName)
+        }
         target.name = name.trimmed
+        target.platform = platform.trimmed
+        target.isFavorite = isFavorite
         target.bundleID = bundleID.trimmed
         target.urlScheme = urlScheme.trimmed
         target.shortcutName = shortcutName.trimmed
         target.coverData = coverData
         target.backdropData = backdropData
+        target.previewVideoURL = previewVideoURL
+        target.localVideoName = localVideoName
+        if linkedApp != nil { target.mediaCheckedAt = .now }
         if coverChanged { GamePalette.invalidate(target) }
         try? context.save()
+        saved = true
         dismiss()
     }
 
     private func deleteGame() {
         guard let game else { return }
+        MediaStore.deleteVideo(named: game.localVideoName)
+        if localVideoName != game.localVideoName { MediaStore.deleteVideo(named: localVideoName) }
         context.delete(game)
         try? context.save()
+        saved = true
         dismiss()
+        onDeleted?()
     }
 }

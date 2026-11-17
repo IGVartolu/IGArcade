@@ -1,0 +1,65 @@
+import SwiftUI
+
+/// UserDefaults keys used with @AppStorage, in one place.
+enum AppSettings {
+    static let layoutMode = "layoutMode"
+    static let backgroundStyle = "backgroundStyle"
+    static let showControllerHints = "showControllerHints"
+    static let directLaunch = "directLaunch"
+    static let autoPreviews = "autoPreviews"
+    static let ambientEffects = "ambientEffects"
+    static let ambientSounds = "ambientSounds"
+    static let animationIntensity = "animationIntensity"
+    static let autoMedia = "autoMedia"
+    static let gameOfTheDay = "gameOfTheDay"
+    static let tapOpensDetails = "tapOpensDetails"
+    static let bootAnimation = "bootAnimation"
+
+    static let backupKeys = [
+        layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
+        ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation,
+    ]
+
+    /// Low Power Mode pauses video previews and lowers animation.
+    static var isLowPower: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
+}
+
+enum AnimationIntensity: String, CaseIterable, Identifiable {
+    case off, subtle, full
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "Off"
+        case .subtle: return "Subtle"
+        case .full: return "Full"
+        }
+    }
+
+    var factor: Double {
+        switch self {
+        case .off: return 0
+        case .subtle: return 0.5
+        case .full: return 1
+        }
+    }
+
+    /// Takes Reduce Motion and Low Power Mode into account.
+    static func effective(_ raw: String, reduceMotion: Bool) -> Double {
+        if reduceMotion { return 0 }
+        let base = (AnimationIntensity(rawValue: raw) ?? .full).factor
+        return AppSettings.isLowPower ? min(base, 0.5) : base
+    }
+}
+
+private struct GameOfTheDayKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    /// The current Game of the Day, or nil when the feature is off.
+    var gameOfTheDayID: UUID? {
+        get { self[GameOfTheDayKey.self] }
+        set { self[GameOfTheDayKey.self] = newValue }
+    }
+}

@@ -12,7 +12,11 @@ A console-style game launcher for iPhone and iPad (iOS 26+), with Liquid Glass s
 - **Launching** without the Shortcuts flash: app ID (direct, experimental, sideload only), then URL scheme, then Shortcut
 - **App Store search** when adding a game: fills in app ID, cover and background image
 - **Backup**: export and import all games, images, stats and settings as one JSON file
-- **Tabs**: All Games, Recent and Most Played
+- **Video previews**: the selected game's App Store preview or your own video plays muted and looping behind the UI, with fades; falls back to artwork
+- **Game detail screen**: large artwork, playing preview, platform, genre, description, screenshots, last played, launches, favourite
+- **Ambient effects and sounds**, **Game of the Day**, **startup animation**, adjustable animation intensity
+- **Media and storage**: automatic App Store media, cache size and clearing; Low Power Mode pauses previews
+- **Tabs**: All Games, Favourites, Recent and Most Played
 - **Launching**: each game runs an iOS Shortcut (`shortcuts://run-shortcut?name=…`) that opens the app
 - **Covers**: choose from Photos or Files (downscaled and stored on the device)
 - **Controller** (PlayStation, Xbox, MFi): D-pad/stick to move, A play, B close, Y edit, X add, L/R tabs, Menu settings

@@ -117,7 +117,7 @@ struct LibraryView: View {
                             .id(index)
                             .onTapGesture {
                                 selectedIndex = index
-                                actions.launch(game)
+                                actions.open(game)
                             }
                             .gameContextMenu(game, actions)
                         }
@@ -151,7 +151,7 @@ struct LibraryView: View {
                 selectedIndex = count - 1
             }
         case .a: if let game = games[safe: selectedIndex] { actions.launch(game) }
-        case .y: if let game = games[safe: selectedIndex] { actions.edit(game) }
+        case .y: if let game = games[safe: selectedIndex] { actions.details(game) }
         default: break
         }
     }

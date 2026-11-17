@@ -6,6 +6,12 @@ struct AppStoreApp: Decodable, Identifiable, Equatable {
     let trackName: String
     let bundleId: String
     let sellerName: String?
+    let artistName: String?
+    let primaryGenreName: String?
+    let description: String?
+    let averageUserRating: Double?
+    let userRatingCount: Int?
+    let contentAdvisoryRating: String?
     let artworkUrl100: String?
     let artworkUrl512: String?
     let screenshotUrls: [String]?
@@ -13,10 +19,14 @@ struct AppStoreApp: Decodable, Identifiable, Equatable {
 
     var id: Int { trackId }
 
-    /// Prefers iPad screenshots, which are usually landscape.
-    var bestScreenshot: String? {
-        ipadScreenshotUrls?.first ?? screenshotUrls?.first
+    /// Screenshots in high resolution, iPad (usually landscape) first.
+    var screenshots: [String] {
+        let ipad = ipadScreenshotUrls ?? []
+        let phone = screenshotUrls ?? []
+        return Array((ipad.isEmpty ? phone : ipad).prefix(8)).map(AppStoreSearch.highResolution)
     }
+
+    var bestScreenshot: String? { screenshots.first }
 }
 
 enum AppStoreSearch {
@@ -24,23 +34,92 @@ enum AppStoreSearch {
         let results: [AppStoreApp]
     }
 
+    private static var country: String {
+        Locale.current.region?.identifier.lowercased() ?? "us"
+    }
+
     /// Only the search term is sent to Apple.
     static func search(_ term: String) async throws -> [AppStoreApp] {
-        var components = URLComponents(string: "https://itunes.apple.com/search")!
-        let country = Locale.current.region?.identifier.lowercased() ?? "us"
-        components.queryItems = [
-            URLQueryItem(name: "term", value: term),
-            URLQueryItem(name: "entity", value: "software"),
-            URLQueryItem(name: "limit", value: "10"),
-            URLQueryItem(name: "country", value: country),
-        ]
-        guard let url = components.url else { return [] }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        return try JSONDecoder().decode(Response.self, from: data).results
+        try await fetch("https://itunes.apple.com/search", query: [
+            "term": term, "entity": "software", "limit": "10", "country": country,
+        ])
+    }
+
+    /// Looks up one app by bundle ID.
+    static func lookup(bundleID: String) async throws -> AppStoreApp? {
+        try await fetch("https://itunes.apple.com/lookup", query: ["bundleId": bundleID, "country": country]).first
     }
 
     static func download(_ urlString: String?) async -> Data? {
         guard let urlString, let url = URL(string: urlString) else { return nil }
         return try? await URLSession.shared.data(from: url).0
+    }
+
+    /// Finds the App Store preview video on the app's public App Store page. Best effort:
+    /// not every game has a preview, and Apple can change the page at any time.
+    static func previewVideoURL(appID: Int) async -> String? {
+        guard appID > 0, let url = URL(string: "https://apps.apple.com/\(country)/app/id\(appID)") else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                         forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let html = String(data: data, encoding: .utf8) else { return nil }
+        let page = html
+            .replacingOccurrences(of: "\\/", with: "/")
+            .replacingOccurrences(of: "\\u002F", with: "/")
+            .replacingOccurrences(of: "&amp;", with: "&")
+        for pattern in [#"https://[^"'\s<>\\]+?\.m3u8"#, #"https://[^"'\s<>\\]+?\.mp4"#] {
+            if let range = page.range(of: pattern, options: .regularExpression) {
+                return String(page[range])
+            }
+        }
+        return nil
+    }
+
+    /// App Store image URLs end in a size like "392x696bb.jpg"; ask for a larger one.
+    static func highResolution(_ urlString: String) -> String {
+        guard var components = URLComponents(string: urlString) else { return urlString }
+        var parts = components.path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard let last = parts.last,
+              last.range(of: #"^\d+x\d+\w*\.(jpg|jpeg|png|webp)$"#, options: .regularExpression) != nil
+        else { return urlString }
+        parts[parts.count - 1] = "1600x0w.jpg"
+        components.path = parts.joined(separator: "/")
+        return components.string ?? urlString
+    }
+
+    private static func fetch(_ base: String, query: [String: String]) async throws -> [AppStoreApp] {
+        guard var components = URLComponents(string: base) else { return [] }
+        components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = components.url else { return [] }
+        let (data, _) = try await URLSession.shared.data(from: url)
+        return try JSONDecoder().decode(Response.self, from: data).results
+    }
+}
+
+/// Fills in App Store details, artwork and preview video for a game.
+@MainActor
+enum MediaFetcher {
+    /// Skips games checked in the last week unless `force` is set. Needs an app ID to avoid wrong matches.
+    static func refresh(_ game: Game, force: Bool = false) async {
+        if !force, let checked = game.mediaCheckedAt, Date().timeIntervalSince(checked) < 7 * 24 * 3600 { return }
+        let bundle = game.bundleID.trimmed
+        guard !bundle.isEmpty else { return }
+
+        if let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
+            game.apply(app)
+            if game.coverData == nil, let data = await AppStoreSearch.download(app.artworkUrl512) {
+                game.coverData = ImageProcessor.coverData(from: data)
+                GamePalette.invalidate(game)
+            }
+            if game.backdropData == nil, let data = await AppStoreSearch.download(app.bestScreenshot) {
+                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 1600)
+            }
+        }
+        if game.previewVideoURL.isEmpty, let video = await AppStoreSearch.previewVideoURL(appID: game.appStoreID) {
+            game.previewVideoURL = video
+        }
+        game.mediaCheckedAt = .now
+        try? game.modelContext?.save()
     }
 }

@@ -48,7 +48,7 @@ struct SplitListView: View {
                             .id(index)
                             .onTapGesture {
                                 if index == selectedIndex {
-                                    actions.launch(game)
+                                    actions.open(game)
                                 } else {
                                     selectedIndex = index
                                 }
@@ -134,15 +134,18 @@ struct SplitListView: View {
     }
 
     private func playButton(_ game: Game) -> some View {
-        Button {
-            actions.launch(game)
-        } label: {
-            Label("Play", systemImage: "play.fill")
-                .font(.headline)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 4)
+        HStack(spacing: 10) {
+            Button {
+                actions.launch(game)
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.headline)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.glassProminent)
+            GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
         }
-        .buttonStyle(.glassProminent)
     }
 
     private func handle(_ input: ControllerInput) {
@@ -151,7 +154,7 @@ struct SplitListView: View {
         case .up, .left: selectedIndex = max(0, selectedIndex - 1)
         case .down, .right: selectedIndex = min(games.count - 1, selectedIndex + 1)
         case .a: if let game = games[safe: selectedIndex] { actions.launch(game) }
-        case .y: if let game = games[safe: selectedIndex] { actions.edit(game) }
+        case .y: if let game = games[safe: selectedIndex] { actions.details(game) }
         default: break
         }
     }

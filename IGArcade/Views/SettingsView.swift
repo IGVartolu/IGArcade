@@ -9,16 +9,29 @@ struct SettingsView: View {
 
     @Query(sort: \Game.createdAt) private var games: [Game]
 
-    @AppStorage("layoutMode") private var layoutRaw = LayoutMode.carousel.rawValue
-    @AppStorage("backgroundStyle") private var backgroundRaw = BackgroundStyle.screenshot.rawValue
-    @AppStorage("showControllerHints") private var showHints = true
-    @AppStorage("directLaunch") private var directLaunch = true
+    @AppStorage(AppSettings.layoutMode) private var layoutRaw = LayoutMode.carousel.rawValue
+    @AppStorage(AppSettings.backgroundStyle) private var backgroundRaw = BackgroundStyle.screenshot.rawValue
+    @AppStorage(AppSettings.showControllerHints) private var showHints = true
+    @AppStorage(AppSettings.directLaunch) private var directLaunch = true
+    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = true
+    @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
+    @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
+    @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
+    @AppStorage(AppSettings.autoMedia) private var autoMedia = true
+    @AppStorage(AppSettings.gameOfTheDay) private var gameOfTheDay = true
+    @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
+    @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
 
     @State private var exportDocument: BackupDocument?
     @State private var showExporter = false
     @State private var showImporter = false
     @State private var pendingImport: BackupFile?
     @State private var message: String?
+
+    @State private var cacheSize: Int64 = 0
+    @State private var videosSize: Int64 = 0
+    @State private var confirmClearCache = false
+    @State private var refreshProgress: (done: Int, total: Int)?
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -43,6 +56,10 @@ struct SettingsView: View {
                     Text("Game screenshot uses each game's background image. Games without one show colour ambience.")
                 }
 
+                previewsSection
+                homeSection
+                mediaSection
+
                 Section {
                     Toggle("Open games directly", isOn: $directLaunch)
                 } header: {
@@ -51,37 +68,18 @@ struct SettingsView: View {
                     Text("Opens games by their app ID, without the Shortcuts app appearing. This uses a hidden iOS feature, so it may not work on every iOS version. If it fails, the URL scheme or Shortcut is used.")
                 }
 
-                Section {
-                    Button {
-                        exportBackup()
-                    } label: {
-                        Label("Export backup", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(games.isEmpty)
-                    Button {
-                        showImporter = true
-                    } label: {
-                        Label("Import backup", systemImage: "square.and.arrow.down")
-                    }
-                } header: {
-                    Text("Backup")
-                } footer: {
-                    Text("Saves all games, covers, background images, play stats and settings to one file. Your shortcuts themselves stay in the Shortcuts app and sync with iCloud; the backup keeps which shortcut each game uses.")
-                }
-
-                Section("Home screen") {
-                    Toggle("Show controller hints", isOn: $showHints)
-                }
+                backupSection
 
                 Section {
                     LabeledContent("Status") {
                         Text(controller.isConnected ? (controller.controllerName ?? "Connected") : "Not connected")
                             .foregroundStyle(controller.isConnected ? Theme.accentAlt : .secondary)
                     }
+                    Toggle("Show controller hints", isOn: $showHints)
                 } header: {
                     Text("Controller")
                 } footer: {
-                    Text("D-pad or left stick to move, A to play, B to close, Y to edit, X to add, L/R to switch tabs, Menu for settings.")
+                    Text("D-pad or left stick to move, A to play, B to close, Y for details, X to add, L/R to switch tabs, Menu for settings. On the detail screen X toggles Favourite.")
                 }
 
                 Section("Adding a game with a Shortcut") {
@@ -107,6 +105,14 @@ struct SettingsView: View {
                 case .success: message = "Backup saved."
                 case .failure(let error): message = "Couldn't save the backup. \(error.localizedDescription)"
                 }
+            }
+            .confirmationDialog("Clear cached media?", isPresented: $confirmClearCache, titleVisibility: .visible) {
+                Button("Clear cache", role: .destructive) {
+                    MediaStore.clearCache()
+                    Task { await measureStorage() }
+                }
+            } message: {
+                Text("Removes downloaded screenshots. They download again when needed. Your own videos, artwork and background images are kept.")
             }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
@@ -135,12 +141,93 @@ struct SettingsView: View {
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         }
+        .task { await measureStorage() }
+    }
+
+    // MARK: - Sections
+
+    private var previewsSection: some View {
+        Section {
+            Toggle("Automatic previews", isOn: $autoPreviews)
+            Toggle("Ambient effects", isOn: $ambientEffects)
+            Toggle("Ambient sounds", isOn: $ambientSounds)
+            Picker("Animation", selection: $intensityRaw) {
+                ForEach(AnimationIntensity.allCases) { option in
+                    Text(option.title).tag(option.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text("Previews and effects")
+        } footer: {
+            Text("Previews play muted and loop when a game is selected. Ambient effects add drifting light particles; ambient sounds add a soft background tone and navigation clicks, following the silent switch. In Low Power Mode previews pause and animation is reduced.")
+        }
+    }
+
+    private var homeSection: some View {
+        Section {
+            Toggle("Tap opens detail screen", isOn: $tapOpensDetails)
+            Toggle("Game of the Day", isOn: $gameOfTheDay)
+            Toggle("Startup animation", isOn: $bootAnimation)
+        } header: {
+            Text("Home screen")
+        } footer: {
+            Text("With the detail screen off, tapping a selected game starts it. The Play button always starts the game.")
+        }
+    }
+
+    private var mediaSection: some View {
+        Section {
+            Toggle("Get media automatically", isOn: $autoMedia)
+            Button {
+                Task { await refreshAllMedia() }
+            } label: {
+                if let progress = refreshProgress {
+                    HStack {
+                        ProgressView()
+                        Text("Updating \(progress.done) of \(progress.total)")
+                    }
+                } else {
+                    Label("Update media for all games", systemImage: "arrow.down.circle")
+                }
+            }
+            .disabled(refreshProgress != nil || games.isEmpty)
+            LabeledContent("Cached screenshots", value: MediaStore.formatted(cacheSize))
+            LabeledContent("Your videos", value: MediaStore.formatted(videosSize))
+            Button("Clear cached media", role: .destructive) { confirmClearCache = true }
+        } header: {
+            Text("Media and storage")
+        } footer: {
+            Text("Automatic media fills in description, screenshots, artwork and the App Store preview video for games with an app ID. To replace a game's artwork or video, open the game and tap Edit.")
+        }
+    }
+
+    private var backupSection: some View {
+        Section {
+            Button {
+                exportBackup()
+            } label: {
+                Label("Export backup", systemImage: "square.and.arrow.up")
+            }
+            .disabled(games.isEmpty)
+            Button {
+                showImporter = true
+            } label: {
+                Label("Import backup", systemImage: "square.and.arrow.down")
+            }
+        } header: {
+            Text("Backup")
+        } footer: {
+            Text("Saves all games, artwork, background images, play stats, favourites and settings to one file. Your own videos aren't included, to keep the file small. Your shortcuts stay in the Shortcuts app and sync with iCloud; the backup keeps which shortcut each game uses.")
+        }
     }
 
     private var importTitle: String {
         let count = pendingImport?.games.count ?? 0
         return count == 1 ? "Import 1 game?" : "Import \(count) games?"
     }
+
+    // MARK: - Option picker
 
     private struct OptionItem: Identifiable {
         let id: String
@@ -167,6 +254,34 @@ struct SettingsView: View {
         }
         .pickerStyle(.inline)
         .labelsHidden()
+    }
+
+    // MARK: - Actions
+
+    private func measureStorage() async {
+        let cacheURL = MediaStore.cacheDirectory
+        let videosURL = MediaStore.videosDirectory
+        let sizes = await Task.detached(priority: .utility) {
+            (MediaStore.size(of: cacheURL), MediaStore.size(of: videosURL))
+        }.value
+        cacheSize = sizes.0
+        videosSize = sizes.1
+    }
+
+    private func refreshAllMedia() async {
+        let targets = games.filter { !$0.bundleID.trimmed.isEmpty }
+        guard !targets.isEmpty else {
+            message = "No games have an app ID yet. Link games to the App Store in Edit first."
+            return
+        }
+        refreshProgress = (0, targets.count)
+        for (index, game) in targets.enumerated() {
+            await MediaFetcher.refresh(game, force: true)
+            refreshProgress = (index + 1, targets.count)
+        }
+        refreshProgress = nil
+        message = targets.count == 1 ? "Updated 1 game." : "Updated \(targets.count) games."
+        await measureStorage()
     }
 
     private func exportBackup() {

@@ -31,12 +31,14 @@ enum BackgroundStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// Full-screen background behind the home screen, following the chosen style.
+/// Full-screen background: chosen style, optional video preview on top, optional particles.
 struct ArcadeBackground: View {
     let game: Game?
     let style: BackgroundStyle
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var previews: Bool = false
+    var effects: Bool = false
+    var intensity: Double = 1
+    var previewToken: Int = 0
 
     var body: some View {
         let colors = GamePalette.colors(for: game)
@@ -47,16 +49,24 @@ struct ArcadeBackground: View {
             switch style {
             case .screenshot:
                 if let image = game?.backdropImage {
-                    KenBurnsImage(image: image, animate: !reduceMotion)
+                    KenBurnsImage(image: image, intensity: intensity)
                         .id(game?.persistentModelID)
                         .transition(.opacity)
                 } else {
-                    AmbienceView(colors: colors, animate: !reduceMotion)
+                    AmbienceView(colors: colors, intensity: intensity)
                 }
             case .ambience:
-                AmbienceView(colors: colors, animate: !reduceMotion)
+                AmbienceView(colors: colors, intensity: intensity)
             case .neon:
-                NeonGridView(colors: colors, animate: !reduceMotion)
+                NeonGridView(colors: colors, intensity: intensity)
+            }
+
+            if previews, let game {
+                VideoPreviewLayer(game: game, token: previewToken)
+            }
+
+            if effects && intensity > 0 {
+                AmbientParticles(colors: colors, intensity: intensity)
             }
         }
         .ignoresSafeArea()
@@ -64,11 +74,11 @@ struct ArcadeBackground: View {
     }
 }
 
-// MARK: - Option 1: game screenshot
+// MARK: - Game screenshot
 
 struct KenBurnsImage: View {
     let image: UIImage
-    let animate: Bool
+    var intensity: Double = 1
     @State private var zoomed = false
 
     var body: some View {
@@ -77,7 +87,7 @@ struct KenBurnsImage: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .scaleEffect(zoomed ? 1.18 : 1.04, anchor: UnitPoint(x: 0.6, y: 0.4))
+                    .scaleEffect(zoomed ? 1.04 + 0.14 * intensity : 1.04, anchor: UnitPoint(x: 0.6, y: 0.4))
             }
             .clipped()
             .overlay {
@@ -92,7 +102,7 @@ struct KenBurnsImage: View {
                     .frame(height: 170)
             }
             .onAppear {
-                guard animate else { return }
+                guard intensity > 0 else { return }
                 withAnimation(.easeInOut(duration: 22).repeatForever(autoreverses: true)) {
                     zoomed = true
                 }
@@ -100,15 +110,15 @@ struct KenBurnsImage: View {
     }
 }
 
-// MARK: - Option 2: colour ambience
+// MARK: - Colour ambience
 
 struct AmbienceView: View {
     let colors: [Color]
-    let animate: Bool
+    var intensity: Double = 1
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animate)) { timeline in
-            let t = animate ? timeline.date.timeIntervalSinceReferenceDate : 0
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: intensity == 0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate * intensity
             GeometryReader { geo in
                 let size = max(geo.size.width, geo.size.height)
                 ZStack {
@@ -138,30 +148,28 @@ struct AmbienceView: View {
     }
 }
 
-// MARK: - Option 3: neon grid
+// MARK: - Neon grid
 
 struct NeonGridView: View {
     let colors: [Color]
-    let animate: Bool
+    var intensity: Double = 1
 
     var body: some View {
         let accent = colors[safe: 0] ?? Theme.accent
         let accent2 = colors[safe: 1] ?? Theme.accentAlt
         let night = Color(red: 0.02, green: 0.01, blue: 0.10)
 
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !animate)) { timeline in
-            let t = animate ? timeline.date.timeIntervalSinceReferenceDate : 0
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: intensity == 0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate * intensity
             Canvas { context, size in
                 let w = size.width, h = size.height
                 let horizon = h * 0.56, cx = w / 2
 
-                // Sky
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(night))
                 context.fill(Path(CGRect(x: 0, y: 0, width: w, height: horizon)),
                              with: .linearGradient(Gradient(colors: [night, accent2.opacity(0.35)]),
                                                    startPoint: .zero, endPoint: CGPoint(x: 0, y: horizon)))
 
-                // Stars
                 for i in 0..<90 {
                     let twinkle = 0.3 + 0.7 * abs(sin(t * 0.7 + Double(i)))
                     let s: CGFloat = random(i + 7) > 0.85 ? 2.2 : 1.3
@@ -169,7 +177,6 @@ struct NeonGridView: View {
                     context.fill(Path(rect), with: .color(.white.opacity(twinkle)))
                 }
 
-                // Sun with stripes, clipped to above the horizon
                 let r = h * 0.27
                 let sun = Path(ellipseIn: CGRect(x: cx - r, y: horizon - r, width: r * 2, height: r * 2))
                 context.drawLayer { layer in
@@ -189,11 +196,9 @@ struct NeonGridView: View {
                     }
                 }
 
-                // Ground
                 context.fill(Path(CGRect(x: 0, y: horizon, width: w, height: h - horizon)),
                              with: .color(Color(red: 0.03, green: 0.02, blue: 0.11)))
 
-                // Grid
                 context.drawLayer { layer in
                     layer.addFilter(.shadow(color: accent, radius: 6))
                     var verticals = Path()
@@ -228,6 +233,45 @@ struct NeonGridView: View {
     private func random(_ i: Int) -> CGFloat {
         let x = sin(Double(i) * 127.1) * 43758.5453
         return CGFloat(x - floor(x))
+    }
+}
+
+// MARK: - Ambient effects
+
+/// Glowing particles drifting upward in the game's colours.
+struct AmbientParticles: View {
+    let colors: [Color]
+    let intensity: Double
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                guard !colors.isEmpty else { return }
+                let count = Int(16 + 34 * intensity)
+                for i in 0..<count {
+                    let speed = (0.012 + 0.03 * random(i * 3 + 1)) * intensity
+                    let progress = (random(i * 3 + 2) + t * speed).truncatingRemainder(dividingBy: 1)
+                    let x = (random(i * 3) + 0.03 * sin(t * 0.4 + Double(i))) * size.width
+                    let y = size.height * (1 - progress)
+                    let r = 1.2 + 3.2 * random(i * 7 + 5)
+                    let alpha = (0.15 + 0.5 * sin(.pi * progress)) * (0.5 + 0.5 * intensity)
+                    let rect = CGRect(x: x - r * 3, y: y - r * 3, width: r * 6, height: r * 6)
+                    let color = colors[i % colors.count]
+                    context.fill(Path(ellipseIn: rect),
+                                 with: .radialGradient(Gradient(colors: [color.opacity(alpha), color.opacity(0)]),
+                                                       center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r * 3))
+                    context.fill(Path(ellipseIn: CGRect(x: x - r * 0.5, y: y - r * 0.5, width: r, height: r)),
+                                 with: .color(.white.opacity(alpha)))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func random(_ i: Int) -> Double {
+        let x = sin(Double(i) * 78.233) * 43758.5453
+        return x - floor(x)
     }
 }
 
@@ -268,15 +312,15 @@ enum GamePalette {
 
         let sum = game.name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
         var result = fallbacks[sum % fallbacks.count]
-        if let data = game.coverData, let extracted = extract(from: data) {
+        if let image = game.coverImage, let extracted = extract(from: image) {
             result = extracted
         }
         cache[game.uuid] = result
         return result
     }
 
-    private static func extract(from data: Data) -> [UIColor]? {
-        guard let image = UIImage(data: data)?.cgImage else { return nil }
+    private static func extract(from uiImage: UIImage) -> [UIColor]? {
+        guard let image = uiImage.cgImage else { return nil }
         let side = 8
         guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
                                       bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -309,7 +353,7 @@ enum GamePalette {
         }
         guard let first = picked.first else { return nil }
         while picked.count < 3 {
-            picked.append((first.color.withAlphaComponent(1), first.hue))
+            picked.append((first.color, first.hue))
         }
         return picked.map(\.color)
     }

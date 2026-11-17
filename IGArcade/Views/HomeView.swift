@@ -19,21 +19,38 @@ struct HomeView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var controller: ControllerManager
 
     @Query(sort: \Game.createdAt) private var allGames: [Game]
 
-    @AppStorage("layoutMode") private var layoutRaw = LayoutMode.carousel.rawValue
-    @AppStorage("showControllerHints") private var showHints = true
-    @AppStorage("backgroundStyle") private var backgroundRaw = BackgroundStyle.screenshot.rawValue
-    @AppStorage("directLaunch") private var directLaunch = true
+    @AppStorage(AppSettings.layoutMode) private var layoutRaw = LayoutMode.carousel.rawValue
+    @AppStorage(AppSettings.showControllerHints) private var showHints = true
+    @AppStorage(AppSettings.backgroundStyle) private var backgroundRaw = BackgroundStyle.screenshot.rawValue
+    @AppStorage(AppSettings.directLaunch) private var directLaunch = true
+    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = true
+    @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
+    @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
+    @AppStorage(AppSettings.gameOfTheDay) private var gameOfTheDayEnabled = true
+    @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
 
     @State private var tab: HomeTab = .all
     @State private var sheet: ActiveSheet?
-    /// The game the current layout has selected; drives the blurred background.
+    @State private var detailGame: Game?
+    /// The game the current layout has selected; drives the background and preview.
     @State private var focusedGame: Game?
+    /// Bumped when the detail screen closes so the home preview restarts.
+    @State private var previewToken = 0
 
     private var layout: LayoutMode { LayoutMode(rawValue: layoutRaw) ?? .carousel }
+
+    private var intensity: Double {
+        AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion)
+    }
+
+    private var gameOfTheDay: Game? {
+        gameOfTheDayEnabled ? Game.gameOfTheDay(from: allGames) : nil
+    }
 
     /// The hero layout has its own shelves, and the library has its own sidebar on wide screens.
     private var showsTabPicker: Bool {
@@ -47,7 +64,11 @@ struct HomeView: View {
     var body: some View {
         ZStack {
             ArcadeBackground(game: layout == .library ? nil : focusedGame,
-                             style: BackgroundStyle(rawValue: backgroundRaw) ?? .screenshot)
+                             style: BackgroundStyle(rawValue: backgroundRaw) ?? .screenshot,
+                             previews: autoPreviews && !AppSettings.isLowPower && layout != .library && detailGame == nil,
+                             effects: ambientEffects,
+                             intensity: intensity,
+                             previewToken: previewToken)
 
             VStack(spacing: 0) {
                 topBar
@@ -65,6 +86,7 @@ struct HomeView: View {
             .animation(.snappy, value: controller.isConnected)
             .animation(.easeInOut(duration: 0.25), value: layout)
         }
+        .environment(\.gameOfTheDayID, gameOfTheDay?.uuid)
         .sheet(item: $sheet) { item in
             switch item {
             case .add:
@@ -76,15 +98,36 @@ struct HomeView: View {
                     .environmentObject(controller)
             }
         }
+        .fullScreenCover(item: $detailGame, onDismiss: { previewToken += 1 }) { game in
+            GameDetailView(game: game, actions: actions)
+                .environmentObject(controller)
+                .environment(\.gameOfTheDayID, gameOfTheDay?.uuid)
+        }
         .onReceive(controller.events) { handle($0) }
+        .onChange(of: focusedGame?.uuid) { AmbientAudio.shared.click() }
     }
 
     // MARK: - Content
 
+    private var actions: GameActions {
+        GameActions(
+            launch: launch,
+            open: { game in
+                if tapOpensDetails { detailGame = game } else { launch(game) }
+            },
+            details: { detailGame = $0 },
+            edit: { sheet = .edit($0) },
+            delete: delete,
+            toggleFavorite: { game in
+                game.isFavorite.toggle()
+                try? context.save()
+            }
+        )
+    }
+
     @ViewBuilder
     private var content: some View {
-        let actions = GameActions(launch: launch, edit: { sheet = .edit($0) }, delete: delete)
-        let active = sheet == nil
+        let active = sheet == nil && detailGame == nil
         let tabGames = tab.filter(allGames)
 
         if allGames.isEmpty {
@@ -132,7 +175,7 @@ struct HomeView: View {
                 logo
                 Spacer()
                 if showsTabPicker {
-                    tabPicker.frame(width: 340)
+                    tabPicker.frame(width: 440)
                     Spacer()
                 }
                 toolbarButtons
@@ -150,6 +193,8 @@ struct HomeView: View {
             Text("IG ARCADE")
                 .font(.system(size: 24, weight: .black, design: .rounded))
                 .tracking(1.5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 
@@ -164,6 +209,12 @@ struct HomeView: View {
 
     private var toolbarButtons: some View {
         HStack(spacing: 10) {
+            if let gameOfTheDay {
+                GlassIconButton(symbol: "sparkles", label: "Game of the Day: \(gameOfTheDay.name)") {
+                    detailGame = gameOfTheDay
+                }
+            }
+
             Menu {
                 Picker("Interface", selection: $layoutRaw) {
                     ForEach(LayoutMode.allCases) { mode in
@@ -178,44 +229,42 @@ struct HomeView: View {
             .menuStyle(.button)
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
+            .accessibilityLabel("Interface")
 
-            iconButton("plus") { sheet = .add }
-            iconButton("gearshape.fill") { sheet = .settings }
+            GlassIconButton(symbol: "plus", label: "Add game") { sheet = .add }
+            GlassIconButton(symbol: "gearshape.fill", label: "Settings") { sheet = .settings }
         }
-    }
-
-    private func iconButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 30, height: 30)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
     }
 
     // MARK: - Actions
 
     private func launch(_ game: Game) {
         guard game.hasLaunchMethod else {
+            detailGame = nil
             sheet = .edit(game)
             return
         }
+        AmbientAudio.shared.click(high: true)
         game.lastPlayed = .now
         game.playCount += 1
         try? context.save()
+        PreviewPlayer.shared.suspend()
         Launcher.launch(game, direct: directLaunch, openURL: openURL)
     }
 
     private func delete(_ game: Game) {
         if focusedGame?.persistentModelID == game.persistentModelID { focusedGame = nil }
+        if detailGame?.persistentModelID == game.persistentModelID { detailGame = nil }
+        PreviewPlayer.shared.stop()
+        MediaStore.deleteVideo(named: game.localVideoName)
         context.delete(game)
         try? context.save()
     }
 
-    // MARK: - Controller (navigation and A/Y are handled by each layout)
+    // MARK: - Controller (navigation, A and Y are handled by each layout)
 
     private func handle(_ input: ControllerInput) {
+        if detailGame != nil { return }
         if sheet != nil {
             if input == .b { sheet = nil }
             return

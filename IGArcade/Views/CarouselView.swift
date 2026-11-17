@@ -30,7 +30,7 @@ struct CarouselView: View {
                                     .id(index)
                                     .onTapGesture {
                                         if index == selectedIndex {
-                                            actions.launch(game)
+                                            actions.open(game)
                                         } else {
                                             selectedIndex = index
                                         }
@@ -68,6 +68,10 @@ struct CarouselView: View {
                                 .padding(.vertical, 6)
                         }
                         .buttonStyle(.glassProminent)
+                        .overlay(alignment: .trailing) {
+                            GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
+                                .offset(x: 52)
+                        }
                         .padding(.top, 6)
                     }
                     .padding(.horizontal)
@@ -86,7 +90,7 @@ struct CarouselView: View {
             case .left: selectedIndex = max(0, selectedIndex - 1)
             case .right: selectedIndex = min(max(games.count - 1, 0), selectedIndex + 1)
             case .a: if let game = games[safe: selectedIndex] { actions.launch(game) }
-            case .y: if let game = games[safe: selectedIndex] { actions.edit(game) }
+            case .y: if let game = games[safe: selectedIndex] { actions.details(game) }
             default: break
             }
         }

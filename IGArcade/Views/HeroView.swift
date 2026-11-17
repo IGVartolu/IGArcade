@@ -116,6 +116,10 @@ struct HeroView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.glassProminent)
+                    .overlay(alignment: .trailing) {
+                        GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
+                            .offset(x: 52)
+                    }
                     .padding(.top, 6)
                 }
                 Spacer(minLength: 0)
@@ -162,7 +166,7 @@ struct HeroView: View {
                                     .frame(width: 120, alignment: .leading)
                             }
                             .id(index)
-                            .onTapGesture { actions.launch(game) }
+                            .onTapGesture { actions.open(game) }
                             .gameContextMenu(game, actions)
                         }
                     }
@@ -199,7 +203,7 @@ struct HeroView: View {
         case .a:
             if let game = target { actions.launch(game) }
         case .y:
-            if let game = target { actions.edit(game) }
+            if let game = target { actions.details(game) }
         default:
             break
         }

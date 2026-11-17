@@ -19,6 +19,27 @@ final class Game {
     var lastPlayed: Date?
     var playCount: Int = 0
 
+    var isFavorite: Bool = false
+    /// Free text, e.g. "iOS", "Nintendo DS", "Cloud".
+    var platform: String = ""
+
+    // App Store details, filled by App Store search or lookup.
+    var appStoreID: Int = 0
+    var screenshotURLs: [String] = []
+    var developer: String = ""
+    var genre: String = ""
+    var appDescription: String = ""
+    var rating: Double = 0
+    var ratingCount: Int = 0
+    var ageRating: String = ""
+
+    /// App Store preview video (streamed).
+    var previewVideoURL: String = ""
+    /// File name of a video the user added, stored in the app's Videos folder.
+    var localVideoName: String = ""
+    /// Last automatic media lookup, so it isn't repeated on every visit.
+    var mediaCheckedAt: Date?
+
     init(name: String,
          shortcutName: String = "",
          bundleID: String = "",
@@ -35,14 +56,37 @@ final class Game {
         self.createdAt = Date()
     }
 
+    /// Downsampled and cached; safe to call while scrolling.
     var coverImage: UIImage? {
-        guard let coverData else { return nil }
-        return UIImage(data: coverData)
+        MediaStore.image(data: coverData, key: "\(uuid.uuidString)-cover", maxPixel: 700)
     }
 
     var backdropImage: UIImage? {
-        guard let backdropData else { return nil }
-        return UIImage(data: backdropData)
+        MediaStore.image(data: backdropData, key: "\(uuid.uuidString)-backdrop", maxPixel: 1600)
+    }
+
+    /// Own video first, then the App Store preview.
+    var videoURL: URL? {
+        if let local = MediaStore.videoFileURL(named: localVideoName) { return local }
+        let remote = previewVideoURL.trimmed
+        return remote.isEmpty ? nil : URL(string: remote)
+    }
+
+    var hasAppStoreInfo: Bool {
+        !developer.isEmpty || !screenshotURLs.isEmpty || !appDescription.isEmpty
+    }
+
+    func apply(_ app: AppStoreApp) {
+        appStoreID = app.trackId
+        bundleID = app.bundleId
+        screenshotURLs = app.screenshots
+        developer = app.artistName ?? app.sellerName ?? ""
+        genre = app.primaryGenreName ?? ""
+        appDescription = app.description ?? ""
+        rating = app.averageUserRating ?? 0
+        ratingCount = app.userRatingCount ?? 0
+        ageRating = app.contentAdvisoryRating ?? ""
+        if platform.trimmed.isEmpty { platform = "iOS" }
     }
 
     /// shortcuts://run-shortcut?name=<name> runs the shortcut, which opens the game.
@@ -52,6 +96,14 @@ final class Game {
 
     var hasLaunchMethod: Bool {
         !bundleID.trimmed.isEmpty || !urlScheme.trimmed.isEmpty || !shortcutName.trimmed.isEmpty
+    }
+
+    var launchMethodSummary: String {
+        var methods: [String] = []
+        if !bundleID.trimmed.isEmpty { methods.append("App ID") }
+        if !urlScheme.trimmed.isEmpty { methods.append("URL scheme") }
+        if !shortcutName.trimmed.isEmpty { methods.append("Shortcut") }
+        return methods.isEmpty ? "Not set" : methods.joined(separator: " → ")
     }
 
     /// "Played 3 times · 2 hours ago" or "Never played".
@@ -76,6 +128,15 @@ final class Game {
         if !value.contains(":") { value += "://" }
         guard let url = URL(string: value), url.scheme != nil else { return nil }
         return url
+    }
+
+    /// Same game for everyone all day, changes at midnight.
+    static func gameOfTheDay(from games: [Game], on date: Date = .now) -> Game? {
+        guard !games.isEmpty else { return nil }
+        let candidates = games.filter { $0.coverData != nil || $0.backdropData != nil }
+        let pool = (candidates.isEmpty ? games : candidates).sorted { $0.uuid.uuidString < $1.uuid.uuidString }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: date) ?? 0
+        return pool[day % pool.count]
     }
 }
 

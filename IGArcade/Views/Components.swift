@@ -57,12 +57,13 @@ enum LayoutMode: String, CaseIterable, Identifiable {
 }
 
 enum HomeTab: String, CaseIterable, Identifiable {
-    case all, recent, mostPlayed
+    case all, favorites, recent, mostPlayed
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .all: return "All Games"
+        case .favorites: return "Favourites"
         case .recent: return "Recent"
         case .mostPlayed: return "Most Played"
         }
@@ -71,6 +72,7 @@ enum HomeTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .all: return "square.grid.2x2"
+        case .favorites: return "heart"
         case .recent: return "clock"
         case .mostPlayed: return "flame"
         }
@@ -80,6 +82,8 @@ enum HomeTab: String, CaseIterable, Identifiable {
         switch self {
         case .all:
             return games
+        case .favorites:
+            return games.filter(\.isFavorite)
         case .recent:
             return games
                 .filter { $0.lastPlayed != nil }
@@ -94,18 +98,44 @@ enum HomeTab: String, CaseIterable, Identifiable {
 
 /// What a layout can ask the home screen to do with a game.
 struct GameActions {
+    /// Starts the game.
     let launch: (Game) -> Void
+    /// Tap on a game: opens the detail screen or launches, depending on Settings.
+    let open: (Game) -> Void
+    let details: (Game) -> Void
     let edit: (Game) -> Void
     let delete: (Game) -> Void
+    let toggleFavorite: (Game) -> Void
 }
 
 extension View {
     func gameContextMenu(_ game: Game, _ actions: GameActions) -> some View {
         contextMenu {
             Button("Play", systemImage: "play.fill") { actions.launch(game) }
+            Button("Details", systemImage: "info.circle") { actions.details(game) }
+            Button(game.isFavorite ? "Remove from Favourites" : "Add to Favourites",
+                   systemImage: game.isFavorite ? "heart.slash" : "heart") { actions.toggleFavorite(game) }
             Button("Edit", systemImage: "pencil") { actions.edit(game) }
             Button("Delete", systemImage: "trash", role: .destructive) { actions.delete(game) }
         }
+    }
+}
+
+/// Small round glass button used next to Play.
+struct GlassIconButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 30, height: 30)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(label)
     }
 }
 
@@ -114,7 +144,36 @@ struct CoverTile: View {
     let isSelected: Bool
     var cornerRadius: CGFloat = 22
 
+    @Environment(\.gameOfTheDayID) private var gameOfTheDayID
+
     var body: some View {
+        tile
+            .overlay(alignment: .topLeading) {
+                if gameOfTheDayID == game.uuid {
+                    Image(systemName: "sparkles")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(6)
+                        .background(Theme.accentGradient, in: Circle())
+                        .padding(8)
+                        .accessibilityLabel("Game of the Day")
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if game.isFavorite {
+                    Image(systemName: "heart.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.pink)
+                        .padding(6)
+                        .background(.black.opacity(0.45), in: Circle())
+                        .padding(8)
+                        .accessibilityLabel("Favourite")
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var tile: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         Rectangle()
             .fill(Theme.placeholder(for: game.name))
@@ -155,7 +214,7 @@ struct ControllerHintBar: View {
     var body: some View {
         HStack(spacing: 18) {
             hint("a.circle.fill", "Play")
-            hint("y.circle.fill", "Edit")
+            hint("y.circle.fill", "Details")
             hint("x.circle.fill", "Add")
             hint("l1.rectangle.roundedbottom.fill", "Tabs")
         }
@@ -180,14 +239,14 @@ struct EmptyStateView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: tab == .all ? "gamecontroller" : "clock.arrow.circlepath")
+            Image(systemName: tab == .all ? "gamecontroller" : (tab == .favorites ? "heart" : "clock.arrow.circlepath"))
                 .font(.system(size: 64, weight: .light))
                 .foregroundStyle(Theme.accentGradient)
-            Text(tab == .all ? "No games yet" : "Nothing played yet")
+            Text(tab == .all ? "No games yet" : (tab == .favorites ? "No favourites yet" : "Nothing played yet"))
                 .font(.title2.bold())
             Text(tab == .all
                  ? "Add a game: search the App Store for it, or link a URL scheme or Shortcut."
-                 : "Games you launch will show up here.")
+                 : (tab == .favorites ? "Tap the heart on a game's detail screen to add it here." : "Games you launch will show up here."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
