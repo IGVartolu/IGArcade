@@ -109,36 +109,6 @@ extension View {
     }
 }
 
-/// Dark gradient with the selected game's cover blurred behind everything.
-struct ArcadeBackground: View {
-    let game: Game?
-
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Theme.backgroundTop, Theme.backgroundBottom], startPoint: .top, endPoint: .bottom)
-
-            if let image = game?.coverImage {
-                Color.clear
-                    .overlay {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                    }
-                    .clipped()
-                    .blur(radius: 50)
-                    .opacity(0.5)
-                    .id(game?.persistentModelID)
-                    .transition(.opacity)
-            }
-
-            RadialGradient(colors: [Theme.accent.opacity(0.35), .clear], center: .bottom, startRadius: 0, endRadius: 650)
-            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.45), value: game?.persistentModelID)
-    }
-}
-
 struct CoverTile: View {
     let game: Game
     let isSelected: Bool
@@ -216,7 +186,7 @@ struct EmptyStateView: View {
             Text(tab == .all ? "No games yet" : "Nothing played yet")
                 .font(.title2.bold())
             Text(tab == .all
-                 ? "Add a game by linking it to an iOS Shortcut that opens the app."
+                 ? "Add a game: search the App Store for it, or link a URL scheme or Shortcut."
                  : "Games you launch will show up here.")
                 .font(.callout)
                 .foregroundStyle(.secondary)

@@ -1,0 +1,316 @@
+import SwiftUI
+import SwiftData
+import UIKit
+
+enum BackgroundStyle: String, CaseIterable, Identifiable {
+    case screenshot, ambience, neon
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .screenshot: return "Game screenshot"
+        case .ambience: return "Colour ambience"
+        case .neon: return "Neon grid"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .screenshot: return "Sharp in-game image with a slow zoom"
+        case .ambience: return "Soft moving colours from the cover"
+        case .neon: return "Animated retro grid in the game's colour"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .screenshot: return "photo.fill"
+        case .ambience: return "circle.hexagongrid.fill"
+        case .neon: return "sun.horizon.fill"
+        }
+    }
+}
+
+/// Full-screen background behind the home screen, following the chosen style.
+struct ArcadeBackground: View {
+    let game: Game?
+    let style: BackgroundStyle
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let colors = GamePalette.colors(for: game)
+
+        ZStack {
+            Theme.backgroundBottom
+
+            switch style {
+            case .screenshot:
+                if let image = game?.backdropImage {
+                    KenBurnsImage(image: image, animate: !reduceMotion)
+                        .id(game?.persistentModelID)
+                        .transition(.opacity)
+                } else {
+                    AmbienceView(colors: colors, animate: !reduceMotion)
+                }
+            case .ambience:
+                AmbienceView(colors: colors, animate: !reduceMotion)
+            case .neon:
+                NeonGridView(colors: colors, animate: !reduceMotion)
+            }
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.5), value: game?.persistentModelID)
+    }
+}
+
+// MARK: - Option 1: game screenshot
+
+struct KenBurnsImage: View {
+    let image: UIImage
+    let animate: Bool
+    @State private var zoomed = false
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .scaleEffect(zoomed ? 1.18 : 1.04, anchor: UnitPoint(x: 0.6, y: 0.4))
+            }
+            .clipped()
+            .overlay {
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(0.92), location: 0),
+                    .init(color: .black.opacity(0.55), location: 0.32),
+                    .init(color: .clear, location: 0.62),
+                ], startPoint: .bottom, endPoint: .top)
+            }
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 170)
+            }
+            .onAppear {
+                guard animate else { return }
+                withAnimation(.easeInOut(duration: 22).repeatForever(autoreverses: true)) {
+                    zoomed = true
+                }
+            }
+    }
+}
+
+// MARK: - Option 2: colour ambience
+
+struct AmbienceView: View {
+    let colors: [Color]
+    let animate: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animate)) { timeline in
+            let t = animate ? timeline.date.timeIntervalSinceReferenceDate : 0
+            GeometryReader { geo in
+                let size = max(geo.size.width, geo.size.height)
+                ZStack {
+                    Color(red: 0.04, green: 0.03, blue: 0.11)
+                    blob(colors[safe: 0] ?? Theme.accent, size: size, in: geo.size,
+                         x: 0.22 + 0.14 * sin(t / 8), y: 0.30 + 0.10 * cos(t / 9))
+                    blob(colors[safe: 1] ?? Theme.accentAlt, size: size, in: geo.size,
+                         x: 0.80 + 0.12 * cos(t / 10), y: 0.38 + 0.12 * sin(t / 7))
+                    blob(colors[safe: 2] ?? Theme.accent, size: size * 0.85, in: geo.size,
+                         x: 0.50 + 0.16 * sin(t / 11), y: 0.92 + 0.08 * cos(t / 8))
+                }
+                .drawingGroup()
+            }
+        }
+        .overlay {
+            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
+        }
+    }
+
+    private func blob(_ color: Color, size: CGFloat, in area: CGSize, x: Double, y: Double) -> some View {
+        Circle()
+            .fill(color)
+            .frame(width: size * 0.75, height: size * 0.75)
+            .position(x: area.width * x, y: area.height * y)
+            .blur(radius: size * 0.09)
+            .opacity(0.85)
+    }
+}
+
+// MARK: - Option 3: neon grid
+
+struct NeonGridView: View {
+    let colors: [Color]
+    let animate: Bool
+
+    var body: some View {
+        let accent = colors[safe: 0] ?? Theme.accent
+        let accent2 = colors[safe: 1] ?? Theme.accentAlt
+        let night = Color(red: 0.02, green: 0.01, blue: 0.10)
+
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !animate)) { timeline in
+            let t = animate ? timeline.date.timeIntervalSinceReferenceDate : 0
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                let horizon = h * 0.56, cx = w / 2
+
+                // Sky
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(night))
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: horizon)),
+                             with: .linearGradient(Gradient(colors: [night, accent2.opacity(0.35)]),
+                                                   startPoint: .zero, endPoint: CGPoint(x: 0, y: horizon)))
+
+                // Stars
+                for i in 0..<90 {
+                    let twinkle = 0.3 + 0.7 * abs(sin(t * 0.7 + Double(i)))
+                    let s: CGFloat = random(i + 7) > 0.85 ? 2.2 : 1.3
+                    let rect = CGRect(x: random(i) * w, y: random(i + 99) * horizon * 0.85, width: s, height: s)
+                    context.fill(Path(rect), with: .color(.white.opacity(twinkle)))
+                }
+
+                // Sun with stripes, clipped to above the horizon
+                let r = h * 0.27
+                let sun = Path(ellipseIn: CGRect(x: cx - r, y: horizon - r, width: r * 2, height: r * 2))
+                context.drawLayer { layer in
+                    layer.clip(to: Path(CGRect(x: 0, y: 0, width: w, height: horizon)))
+                    layer.addFilter(.shadow(color: accent, radius: 30))
+                    layer.fill(sun, with: .linearGradient(Gradient(colors: [accent2, accent]),
+                                                          startPoint: CGPoint(x: cx, y: horizon - r),
+                                                          endPoint: CGPoint(x: cx, y: horizon)))
+                }
+                context.drawLayer { layer in
+                    layer.clip(to: sun)
+                    for k in 0..<6 {
+                        let y = horizon - r * 0.05 - CGFloat(k) * r * 0.13
+                        let thickness = CGFloat(6 - k) * 1.6
+                        layer.fill(Path(CGRect(x: cx - r, y: y - thickness, width: r * 2, height: thickness)),
+                                   with: .color(night))
+                    }
+                }
+
+                // Ground
+                context.fill(Path(CGRect(x: 0, y: horizon, width: w, height: h - horizon)),
+                             with: .color(Color(red: 0.03, green: 0.02, blue: 0.11)))
+
+                // Grid
+                context.drawLayer { layer in
+                    layer.addFilter(.shadow(color: accent, radius: 6))
+                    var verticals = Path()
+                    for i in -16...16 {
+                        verticals.move(to: CGPoint(x: cx + CGFloat(i) * w * 0.012, y: horizon))
+                        verticals.addLine(to: CGPoint(x: cx + CGFloat(i) * w * 0.12, y: h))
+                    }
+                    layer.stroke(verticals, with: .color(accent.opacity(0.75)), lineWidth: 1.5)
+
+                    let offset = (t * 0.22).truncatingRemainder(dividingBy: 1)
+                    for i in 0..<14 {
+                        let z = (Double(i) + offset) / 14
+                        let y = horizon + (h - horizon) * CGFloat(z * z)
+                        var line = Path()
+                        line.move(to: CGPoint(x: 0, y: y))
+                        line.addLine(to: CGPoint(x: w, y: y))
+                        layer.stroke(line, with: .color(accent.opacity(0.15 + 0.85 * z)), lineWidth: 1.5)
+                    }
+
+                    var horizonLine = Path()
+                    horizonLine.move(to: CGPoint(x: 0, y: horizon))
+                    horizonLine.addLine(to: CGPoint(x: w, y: horizon))
+                    layer.stroke(horizonLine, with: .color(accent), lineWidth: 2.5)
+                }
+            }
+        }
+        .overlay {
+            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+        }
+    }
+
+    private func random(_ i: Int) -> CGFloat {
+        let x = sin(Double(i) * 127.1) * 43758.5453
+        return CGFloat(x - floor(x))
+    }
+}
+
+// MARK: - Colours from the cover
+
+/// Picks three vivid colours from a game's cover (cached per game).
+enum GamePalette {
+    private static var cache: [UUID: [UIColor]] = [:]
+
+    private static let fallbacks: [[UIColor]] = [
+        [UIColor(red: 0.36, green: 0.20, blue: 0.95, alpha: 1), UIColor(red: 0.00, green: 0.75, blue: 1.00, alpha: 1), UIColor(red: 0.80, green: 0.25, blue: 0.85, alpha: 1)],
+        [UIColor(red: 0.00, green: 0.65, blue: 0.90, alpha: 1), UIColor(red: 0.20, green: 0.30, blue: 0.95, alpha: 1), UIColor(red: 0.10, green: 0.85, blue: 0.75, alpha: 1)],
+        [UIColor(red: 0.95, green: 0.20, blue: 0.55, alpha: 1), UIColor(red: 0.45, green: 0.25, blue: 0.95, alpha: 1), UIColor(red: 1.00, green: 0.55, blue: 0.20, alpha: 1)],
+        [UIColor(red: 0.10, green: 0.80, blue: 0.55, alpha: 1), UIColor(red: 0.10, green: 0.50, blue: 0.90, alpha: 1), UIColor(red: 0.60, green: 0.90, blue: 0.20, alpha: 1)],
+        [UIColor(red: 1.00, green: 0.55, blue: 0.15, alpha: 1), UIColor(red: 0.90, green: 0.20, blue: 0.25, alpha: 1), UIColor(red: 1.00, green: 0.80, blue: 0.20, alpha: 1)],
+    ]
+
+    /// Vivid colours, brightened so they glow on the dark background.
+    static func colors(for game: Game?) -> [Color] {
+        uiColors(for: game).map { color in
+            var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            color.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+            return Color(hue: Double(h), saturation: Double(max(s, 0.55)), brightness: Double(max(b, 0.9)))
+        }
+    }
+
+    static func invalidate(_ game: Game) {
+        cache[game.uuid] = nil
+    }
+
+    static func invalidateAll() {
+        cache.removeAll()
+    }
+
+    private static func uiColors(for game: Game?) -> [UIColor] {
+        guard let game else { return fallbacks[0] }
+        if let cached = cache[game.uuid] { return cached }
+
+        let sum = game.name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        var result = fallbacks[sum % fallbacks.count]
+        if let data = game.coverData, let extracted = extract(from: data) {
+            result = extracted
+        }
+        cache[game.uuid] = result
+        return result
+    }
+
+    private static func extract(from data: Data) -> [UIColor]? {
+        guard let image = UIImage(data: data)?.cgImage else { return nil }
+        let side = 8
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                      bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let raw = context.data else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let pixels = raw.bindMemory(to: UInt8.self, capacity: side * side * 4)
+
+        var candidates: [(color: UIColor, hue: CGFloat, score: CGFloat)] = []
+        for i in 0..<(side * side) {
+            let r = CGFloat(pixels[i * 4]) / 255
+            let g = CGFloat(pixels[i * 4 + 1]) / 255
+            let b = CGFloat(pixels[i * 4 + 2]) / 255
+            let color = UIColor(red: r, green: g, blue: b, alpha: 1)
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+            color.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+            guard v > 0.15 else { continue }
+            candidates.append((color, h, s * 0.7 + v * 0.3))
+        }
+        candidates.sort { $0.score > $1.score }
+
+        var picked: [(color: UIColor, hue: CGFloat)] = []
+        for candidate in candidates where picked.count < 3 {
+            let distinct = picked.allSatisfy { other in
+                let diff = abs(other.hue - candidate.hue)
+                return min(diff, 1 - diff) > 0.07
+            }
+            if distinct { picked.append((candidate.color, candidate.hue)) }
+        }
+        guard let first = picked.first else { return nil }
+        while picked.count < 3 {
+            picked.append((first.color.withAlphaComponent(1), first.hue))
+        }
+        return picked.map(\.color)
+    }
+}

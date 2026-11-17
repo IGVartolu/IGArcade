@@ -8,6 +8,10 @@ A console-style game launcher for iPhone and iPad (iOS 26+), with Liquid Glass s
   - Library: sidebar, search and a dense cover grid
   - Hero and rows: continue-playing banner with shelves
   - List and detail: handheld-console style list with a detail panel
+- **Three backgrounds** in Settings: game screenshot (per-game image, slow zoom), colour ambience (colours from the cover), neon grid
+- **Launching** without the Shortcuts flash: app ID (direct, experimental, sideload only), then URL scheme, then Shortcut
+- **App Store search** when adding a game: fills in app ID, cover and background image
+- **Backup**: export and import all games, images, stats and settings as one JSON file
 - **Tabs**: All Games, Recent and Most Played
 - **Launching**: each game runs an iOS Shortcut (`shortcuts://run-shortcut?name=…`) that opens the app
 - **Covers**: choose from Photos or Files (downscaled and stored on the device)

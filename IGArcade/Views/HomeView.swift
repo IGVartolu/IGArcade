@@ -25,6 +25,8 @@ struct HomeView: View {
 
     @AppStorage("layoutMode") private var layoutRaw = LayoutMode.carousel.rawValue
     @AppStorage("showControllerHints") private var showHints = true
+    @AppStorage("backgroundStyle") private var backgroundRaw = BackgroundStyle.screenshot.rawValue
+    @AppStorage("directLaunch") private var directLaunch = true
 
     @State private var tab: HomeTab = .all
     @State private var sheet: ActiveSheet?
@@ -44,7 +46,8 @@ struct HomeView: View {
 
     var body: some View {
         ZStack {
-            ArcadeBackground(game: layout == .library ? nil : focusedGame)
+            ArcadeBackground(game: layout == .library ? nil : focusedGame,
+                             style: BackgroundStyle(rawValue: backgroundRaw) ?? .screenshot)
 
             VStack(spacing: 0) {
                 topBar
@@ -194,11 +197,14 @@ struct HomeView: View {
     // MARK: - Actions
 
     private func launch(_ game: Game) {
-        guard let url = game.launchURL else { return }
+        guard game.hasLaunchMethod else {
+            sheet = .edit(game)
+            return
+        }
         game.lastPlayed = .now
         game.playCount += 1
         try? context.save()
-        openURL(url)
+        Launcher.launch(game, direct: directLaunch, openURL: openURL)
     }
 
     private func delete(_ game: Game) {
