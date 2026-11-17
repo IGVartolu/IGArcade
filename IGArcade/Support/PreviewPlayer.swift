@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import Combine
 
-/// One shared, muted, looping player for all game previews.
+/// One shared, looping player for all game previews (muted unless Preview sound is on).
 /// Only one video decodes at a time, which keeps memory, battery and heat low.
 final class PreviewPlayer: ObservableObject {
     static let shared = PreviewPlayer()
@@ -21,6 +21,10 @@ final class PreviewPlayer: ObservableObject {
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
         player.automaticallyWaitsToMinimizeStalling = true
+    }
+
+    func setSound(_ enabled: Bool) {
+        player.isMuted = !enabled
     }
 
     func play(_ url: URL, for gameID: UUID) {

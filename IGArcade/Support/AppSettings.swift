@@ -14,10 +14,11 @@ enum AppSettings {
     static let gameOfTheDay = "gameOfTheDay"
     static let tapOpensDetails = "tapOpensDetails"
     static let bootAnimation = "bootAnimation"
+    static let previewSound = "previewSound"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
-        ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation,
+        ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.

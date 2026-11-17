@@ -9,10 +9,13 @@ struct IGArcadeApp: App {
 
     @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
     @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
+    @AppStorage(AppSettings.previewSound) private var previewSound = true
     @State private var showBoot = true
 
     init() {
-        AmbientAudio.shared.configureSession()
+        let sound = UserDefaults.standard.object(forKey: AppSettings.previewSound) as? Bool ?? true
+        AmbientAudio.shared.configureSession(previewSound: sound)
+        PreviewPlayer.shared.setSound(sound)
     }
 
     var body: some Scene {
@@ -31,6 +34,10 @@ struct IGArcadeApp: App {
             .tint(Theme.accent)
             .onAppear { AmbientAudio.shared.setEnabled(ambientSounds) }
             .onChange(of: ambientSounds) { _, enabled in AmbientAudio.shared.setEnabled(enabled) }
+            .onChange(of: previewSound) { _, enabled in
+                AmbientAudio.shared.configureSession(previewSound: enabled)
+                PreviewPlayer.shared.setSound(enabled)
+            }
             .onChange(of: scenePhase) { _, phase in
                 // Video and sound only run while IG Arcade is on screen.
                 switch phase {

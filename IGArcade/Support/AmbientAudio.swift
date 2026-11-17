@@ -22,8 +22,16 @@ final class AmbientAudio {
 
     private init() {}
 
-    func configureSession() {
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+    /// With preview sound on, uses .playback so video sound plays even in silent mode.
+    /// Otherwise .ambient: mixes with your music and follows the silent switch.
+    func configureSession(previewSound: Bool = false) {
+        let session = AVAudioSession.sharedInstance()
+        if previewSound {
+            try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        } else {
+            try? session.setCategory(.ambient, options: [.mixWithOthers])
+        }
+        try? session.setActive(true)
     }
 
     func setEnabled(_ enabled: Bool) {

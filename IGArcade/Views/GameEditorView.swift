@@ -38,6 +38,7 @@ struct GameEditorView: View {
     @State private var testMessage: String?
     @State private var confirmDelete = false
     @State private var saved = false
+    @State private var showInstalledApps = false
 
     private enum ImportTarget { case cover, backdrop, video }
 
@@ -113,6 +114,13 @@ struct GameEditorView: View {
                 Text("The shortcut in the Shortcuts app is not deleted.")
             }
             .onDisappear(perform: cleanUpUnsavedVideo)
+            .sheet(isPresented: $showInstalledApps) {
+                InstalledAppsPicker { app in
+                    bundleID = app.bundleID
+                    if name.trimmed.isEmpty { name = app.name }
+                    testMessage = nil
+                }
+            }
         }
     }
 
@@ -379,7 +387,7 @@ struct GameEditorView: View {
         } header: {
             Text("Preview video")
         } footer: {
-            Text("Plays muted and on a loop when the game is selected. Your own video plays offline and is used before the App Store preview.")
+            Text("Plays on a loop when the game is selected, with sound if Preview sound is on in Settings. Your own video plays offline and is used before the App Store preview.")
         }
     }
 
@@ -434,6 +442,11 @@ struct GameEditorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.body.monospaced())
+            }
+            Button {
+                showInstalledApps = true
+            } label: {
+                Label("Choose from installed apps", systemImage: "square.grid.3x3.square")
             }
             Button {
                 let ok = Launcher.openApp(bundleID: bundleID.trimmed)
@@ -492,7 +505,7 @@ struct GameEditorView: View {
         } header: {
             Text("How to open the game")
         } footer: {
-            Text("IG Arcade tries the app ID first, which opens the game directly without the Shortcuts app. If that fails it uses the URL scheme, then the Shortcut. Fill in at least one.")
+            Text("IG Arcade tries the app ID first, which opens the game directly without the Shortcuts app. Sideloaded games have an app ID too; pick it from installed apps or copy it from your sideloading app. If the app ID fails, the URL scheme is used, then the Shortcut. Fill in at least one.")
         }
     }
 

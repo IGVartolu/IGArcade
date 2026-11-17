@@ -21,6 +21,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.gameOfTheDay) private var gameOfTheDay = true
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
     @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
+    @AppStorage(AppSettings.previewSound) private var previewSound = true
 
     @State private var exportDocument: BackupDocument?
     @State private var showExporter = false
@@ -62,6 +63,19 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Open games directly", isOn: $directLaunch)
+                    Button {
+                        testDirectLaunch()
+                    } label: {
+                        Label("Test direct launch with Safari", systemImage: "safari")
+                    }
+                    Button {
+                        let count = Launcher.installedApps().count
+                        message = count > 0
+                            ? "iOS shares the app list: IG Arcade sees \(count) installed apps. Use \"Choose from installed apps\" in Edit."
+                            : "iOS doesn't share the app list with IG Arcade. Type the app ID yourself; your sideloading app usually shows it."
+                    } label: {
+                        Label("Check installed apps list", systemImage: "square.grid.3x3.square")
+                    }
                 } header: {
                     Text("Launching")
                 } footer: {
@@ -149,6 +163,7 @@ struct SettingsView: View {
     private var previewsSection: some View {
         Section {
             Toggle("Automatic previews", isOn: $autoPreviews)
+            Toggle("Preview sound", isOn: $previewSound)
             Toggle("Ambient effects", isOn: $ambientEffects)
             Toggle("Ambient sounds", isOn: $ambientSounds)
             Picker("Animation", selection: $intensityRaw) {
@@ -160,7 +175,7 @@ struct SettingsView: View {
         } header: {
             Text("Previews and effects")
         } footer: {
-            Text("Previews play muted and loop when a game is selected. Ambient effects add drifting light particles; ambient sounds add a soft background tone and navigation clicks, following the silent switch. In Low Power Mode previews pause and animation is reduced.")
+            Text("Previews loop when a game is selected. With Preview sound on, videos play with sound, also in silent mode; turn it off for silent previews. Ambient effects add drifting light particles; ambient sounds add a soft background tone and navigation clicks, following the silent switch. In Low Power Mode previews pause and animation is reduced.")
         }
     }
 
@@ -257,6 +272,13 @@ struct SettingsView: View {
     }
 
     // MARK: - Actions
+
+    /// Safari is always installed, so this shows whether iOS allows opening apps by ID at all.
+    private func testDirectLaunch() {
+        if !Launcher.openApp(bundleID: "com.apple.mobilesafari") {
+            message = "iOS blocked direct launch on this iPad. Games will open through their URL scheme or Shortcut instead."
+        }
+    }
 
     private func measureStorage() async {
         let cacheURL = MediaStore.cacheDirectory
