@@ -25,16 +25,88 @@ enum Theme {
 }
 
 enum LayoutMode: String, CaseIterable, Identifiable {
-    case carousel, grid
+    case carousel, library, hero, split
     var id: String { rawValue }
-    var title: String { self == .carousel ? "Carousel" : "Grid" }
-    var icon: String { self == .carousel ? "rectangle.stack.fill" : "square.grid.3x3.fill" }
+
+    var title: String {
+        switch self {
+        case .carousel: return "Console carousel"
+        case .library: return "Library"
+        case .hero: return "Hero and rows"
+        case .split: return "List and detail"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .carousel: return "Big centred cover with a blurred backdrop"
+        case .library: return "Sidebar, search and a dense cover grid"
+        case .hero: return "Continue-playing banner with shelves"
+        case .split: return "Game list with a large detail panel"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .carousel: return "rectangle.stack.fill"
+        case .library: return "square.grid.3x3.fill"
+        case .hero: return "play.rectangle.fill"
+        case .split: return "list.bullet.rectangle.fill"
+        }
+    }
 }
 
 enum HomeTab: String, CaseIterable, Identifiable {
-    case all, recent
+    case all, recent, mostPlayed
     var id: String { rawValue }
-    var title: String { self == .all ? "All Games" : "Recent" }
+
+    var title: String {
+        switch self {
+        case .all: return "All Games"
+        case .recent: return "Recent"
+        case .mostPlayed: return "Most Played"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .recent: return "clock"
+        case .mostPlayed: return "flame"
+        }
+    }
+
+    func filter(_ games: [Game]) -> [Game] {
+        switch self {
+        case .all:
+            return games
+        case .recent:
+            return games
+                .filter { $0.lastPlayed != nil }
+                .sorted { ($0.lastPlayed ?? .distantPast) > ($1.lastPlayed ?? .distantPast) }
+        case .mostPlayed:
+            return games
+                .filter { $0.playCount > 0 }
+                .sorted { $0.playCount > $1.playCount }
+        }
+    }
+}
+
+/// What a layout can ask the home screen to do with a game.
+struct GameActions {
+    let launch: (Game) -> Void
+    let edit: (Game) -> Void
+    let delete: (Game) -> Void
+}
+
+extension View {
+    func gameContextMenu(_ game: Game, _ actions: GameActions) -> some View {
+        contextMenu {
+            Button("Play", systemImage: "play.fill") { actions.launch(game) }
+            Button("Edit", systemImage: "pencil") { actions.edit(game) }
+            Button("Delete", systemImage: "trash", role: .destructive) { actions.delete(game) }
+        }
+    }
 }
 
 /// Dark gradient with the selected game's cover blurred behind everything.

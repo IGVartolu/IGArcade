@@ -1,12 +1,15 @@
 import SwiftUI
+import SwiftData
 
-/// Console-style row of covers. The selected cover is enlarged and centred.
+/// Layout A: console-style row of covers. The selected cover is enlarged and centred.
 struct CarouselView: View {
     let games: [Game]
-    @Binding var selectedIndex: Int
-    let onLaunch: (Game) -> Void
-    let onEdit: (Game) -> Void
-    let onDelete: (Game) -> Void
+    @Binding var focused: Game?
+    let isActive: Bool
+    let actions: GameActions
+
+    @EnvironmentObject private var controller: ControllerManager
+    @State private var selectedIndex = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -27,16 +30,12 @@ struct CarouselView: View {
                                     .id(index)
                                     .onTapGesture {
                                         if index == selectedIndex {
-                                            onLaunch(game)
+                                            actions.launch(game)
                                         } else {
                                             selectedIndex = index
                                         }
                                     }
-                                    .contextMenu {
-                                        Button("Play", systemImage: "play.fill") { onLaunch(game) }
-                                        Button("Edit", systemImage: "pencil") { onEdit(game) }
-                                        Button("Delete", systemImage: "trash", role: .destructive) { onDelete(game) }
-                                    }
+                                    .gameContextMenu(game, actions)
                             }
                         }
                         .padding(.horizontal, max(0, (geo.size.width - tileWidth) / 2))
@@ -57,11 +56,11 @@ struct CarouselView: View {
                             .font(.system(size: 30, weight: .bold, design: .rounded))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
-                        Text(subtitle(for: game))
+                        Text(game.playSummary)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Button {
-                            onLaunch(game)
+                            actions.launch(game)
                         } label: {
                             Label("Play", systemImage: "play.fill")
                                 .font(.headline)
@@ -78,11 +77,28 @@ struct CarouselView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .onAppear { focused = games[safe: selectedIndex] }
+        .onChange(of: selectedIndex) { focused = games[safe: selectedIndex] }
+        .onChange(of: games.map(\.persistentModelID)) { reselect() }
+        .onReceive(controller.events) { input in
+            guard isActive else { return }
+            switch input {
+            case .left: selectedIndex = max(0, selectedIndex - 1)
+            case .right: selectedIndex = min(max(games.count - 1, 0), selectedIndex + 1)
+            case .a: if let game = games[safe: selectedIndex] { actions.launch(game) }
+            case .y: if let game = games[safe: selectedIndex] { actions.edit(game) }
+            default: break
+            }
+        }
     }
 
-    private func subtitle(for game: Game) -> String {
-        guard let last = game.lastPlayed else { return "Never played" }
-        let times = game.playCount == 1 ? "1 time" : "\(game.playCount) times"
-        return "Played \(times) · \(last.formatted(.relative(presentation: .named)))"
+    /// Keeps the same game selected when the list changes (tab switch, launch, delete).
+    private func reselect() {
+        if let focused, let index = games.firstIndex(where: { $0.persistentModelID == focused.persistentModelID }) {
+            selectedIndex = index
+        } else {
+            selectedIndex = min(selectedIndex, max(games.count - 1, 0))
+        }
+        focused = games[safe: selectedIndex]
     }
 }

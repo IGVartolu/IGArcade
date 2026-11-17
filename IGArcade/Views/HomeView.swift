@@ -27,58 +27,31 @@ struct HomeView: View {
     @AppStorage("showControllerHints") private var showHints = true
 
     @State private var tab: HomeTab = .all
-    @State private var selectedIndex = 0
     @State private var sheet: ActiveSheet?
-    @State private var gridColumns = 4
+    /// The game the current layout has selected; drives the blurred background.
+    @State private var focusedGame: Game?
 
     private var layout: LayoutMode { LayoutMode(rawValue: layoutRaw) ?? .carousel }
 
-    private var games: [Game] {
-        switch tab {
-        case .all:
-            return allGames
-        case .recent:
-            return allGames
-                .filter { $0.lastPlayed != nil }
-                .sorted { ($0.lastPlayed ?? .distantPast) > ($1.lastPlayed ?? .distantPast) }
+    /// The hero layout has its own shelves, and the library has its own sidebar on wide screens.
+    private var showsTabPicker: Bool {
+        switch layout {
+        case .carousel, .split: return true
+        case .library: return sizeClass == .compact
+        case .hero: return false
         }
     }
 
-    private var selectedGame: Game? { games[safe: selectedIndex] }
-
     var body: some View {
-        let list = games
-
         ZStack {
-            ArcadeBackground(game: layout == .carousel ? selectedGame : nil)
+            ArcadeBackground(game: layout == .library ? nil : focusedGame)
 
             VStack(spacing: 0) {
                 topBar
-
-                Group {
-                    if list.isEmpty {
-                        EmptyStateView(tab: tab) { sheet = .add }
-                    } else if layout == .carousel {
-                        CarouselView(
-                            games: list,
-                            selectedIndex: $selectedIndex,
-                            onLaunch: launch,
-                            onEdit: { sheet = .edit($0) },
-                            onDelete: delete
-                        )
-                    } else {
-                        LibraryGridView(
-                            games: list,
-                            selectedIndex: $selectedIndex,
-                            showSelection: controller.isConnected,
-                            columns: $gridColumns,
-                            onLaunch: launch,
-                            onEdit: { sheet = .edit($0) },
-                            onDelete: delete
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(layout)
+                    .transition(.opacity)
 
                 if controller.isConnected && showHints {
                     ControllerHintBar()
@@ -87,6 +60,7 @@ struct HomeView: View {
                 }
             }
             .animation(.snappy, value: controller.isConnected)
+            .animation(.easeInOut(duration: 0.25), value: layout)
         }
         .sheet(item: $sheet) { item in
             switch item {
@@ -100,8 +74,39 @@ struct HomeView: View {
             }
         }
         .onReceive(controller.events) { handle($0) }
-        .onChange(of: tab) { selectedIndex = 0 }
-        .onChange(of: allGames.count) { clampSelection() }
+    }
+
+    // MARK: - Content
+
+    @ViewBuilder
+    private var content: some View {
+        let actions = GameActions(launch: launch, edit: { sheet = .edit($0) }, delete: delete)
+        let active = sheet == nil
+        let tabGames = tab.filter(allGames)
+
+        if allGames.isEmpty {
+            EmptyStateView(tab: .all) { sheet = .add }
+        } else {
+            switch layout {
+            case .carousel:
+                if tabGames.isEmpty {
+                    EmptyStateView(tab: tab) { sheet = .add }
+                } else {
+                    CarouselView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions)
+                }
+            case .library:
+                LibraryView(allGames: allGames, tab: $tab, showSidebar: sizeClass != .compact,
+                            focused: $focusedGame, isActive: active, actions: actions)
+            case .hero:
+                HeroView(allGames: allGames, focused: $focusedGame, isActive: active, actions: actions)
+            case .split:
+                if tabGames.isEmpty {
+                    EmptyStateView(tab: tab) { sheet = .add }
+                } else {
+                    SplitListView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions)
+                }
+            }
+        }
     }
 
     // MARK: - Top bar
@@ -115,7 +120,7 @@ struct HomeView: View {
                     Spacer()
                     toolbarButtons
                 }
-                tabPicker
+                if showsTabPicker { tabPicker }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -123,8 +128,10 @@ struct HomeView: View {
             HStack(spacing: 16) {
                 logo
                 Spacer()
-                tabPicker.frame(width: 260)
-                Spacer()
+                if showsTabPicker {
+                    tabPicker.frame(width: 340)
+                    Spacer()
+                }
                 toolbarButtons
             }
             .padding(.horizontal, 28)
@@ -154,11 +161,21 @@ struct HomeView: View {
 
     private var toolbarButtons: some View {
         HStack(spacing: 10) {
-            iconButton(layout == .carousel ? LayoutMode.grid.icon : LayoutMode.carousel.icon) {
-                withAnimation(.snappy) {
-                    layoutRaw = (layout == .carousel ? LayoutMode.grid : LayoutMode.carousel).rawValue
+            Menu {
+                Picker("Interface", selection: $layoutRaw) {
+                    ForEach(LayoutMode.allCases) { mode in
+                        Label(mode.title, systemImage: mode.icon).tag(mode.rawValue)
+                    }
                 }
+            } label: {
+                Image(systemName: layout.icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 30, height: 30)
             }
+            .menuStyle(.button)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+
             iconButton("plus") { sheet = .add }
             iconButton("gearshape.fill") { sheet = .settings }
         }
@@ -181,57 +198,28 @@ struct HomeView: View {
         game.lastPlayed = .now
         game.playCount += 1
         try? context.save()
-        if tab == .recent { selectedIndex = 0 }
         openURL(url)
     }
 
     private func delete(_ game: Game) {
+        if focusedGame?.persistentModelID == game.persistentModelID { focusedGame = nil }
         context.delete(game)
         try? context.save()
-        clampSelection()
     }
 
-    private func clampSelection() {
-        let count = games.count
-        if selectedIndex >= count { selectedIndex = max(0, count - 1) }
-    }
-
-    // MARK: - Controller
+    // MARK: - Controller (navigation and A/Y are handled by each layout)
 
     private func handle(_ input: ControllerInput) {
         if sheet != nil {
             if input == .b { sheet = nil }
             return
         }
-
         switch input {
-        case .left: moveSelection(by: -1)
-        case .right: moveSelection(by: 1)
-        case .up: if layout == .grid { moveSelection(by: -gridColumns, vertical: true) }
-        case .down: if layout == .grid { moveSelection(by: gridColumns, vertical: true) }
-        case .a: if let game = selectedGame { launch(game) }
-        case .y: if let game = selectedGame { sheet = .edit(game) }
         case .x: sheet = .add
+        case .menu: sheet = .settings
         case .leftShoulder: switchTab(by: -1)
         case .rightShoulder: switchTab(by: 1)
-        case .menu: sheet = .settings
-        case .b: break
-        }
-    }
-
-    private func moveSelection(by delta: Int, vertical: Bool = false) {
-        let count = games.count
-        guard count > 0 else { return }
-        let target = selectedIndex + delta
-        if vertical {
-            if (0..<count).contains(target) {
-                selectedIndex = target
-            } else if delta > 0 && selectedIndex / gridColumns < (count - 1) / gridColumns {
-                // Partly filled last row: jump to the last game.
-                selectedIndex = count - 1
-            }
-        } else {
-            selectedIndex = min(max(target, 0), count - 1)
+        default: break
         }
     }
 

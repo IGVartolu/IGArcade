@@ -14,12 +14,27 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Home screen") {
-                    Picker("Layout", selection: $layoutRaw) {
+                Section("Interface") {
+                    Picker("Interface", selection: $layoutRaw) {
                         ForEach(LayoutMode.allCases) { mode in
-                            Label(mode.title, systemImage: mode.icon).tag(mode.rawValue)
+                            HStack(spacing: 14) {
+                                Image(systemName: mode.icon)
+                                    .font(.title3)
+                                    .foregroundStyle(Theme.accentGradient)
+                                    .frame(width: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(mode.title).font(.body.weight(.semibold))
+                                    Text(mode.subtitle).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .tag(mode.rawValue)
                         }
                     }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+
+                Section("Home screen") {
                     Toggle("Show controller hints", isOn: $showHints)
                 }
 
