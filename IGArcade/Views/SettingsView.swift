@@ -2,6 +2,40 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
+/// The pages in the Settings sidebar.
+enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
+    case appearance, soundMotion, library, media, launching, backup, controller, about
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .appearance: return "Appearance"
+        case .soundMotion: return "Sound & motion"
+        case .library: return "Library"
+        case .media: return "Media & storage"
+        case .launching: return "Launching"
+        case .backup: return "Backup"
+        case .controller: return "Controller"
+        case .about: return "About"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .appearance: return "rectangle.on.rectangle"
+        case .soundMotion: return "speaker.wave.2.fill"
+        case .library: return "square.grid.2x2.fill"
+        case .media: return "arrow.down.circle.fill"
+        case .launching: return "arrow.right.circle.fill"
+        case .backup: return "externaldrive.fill"
+        case .controller: return "gamecontroller.fill"
+        case .about: return "info.circle.fill"
+        }
+    }
+}
+
+/// Settings in the iPad style: categories in a sidebar, the chosen page on the right.
+/// In a narrow window it becomes a normal list that opens each page.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -13,168 +47,96 @@ struct SettingsView: View {
 
     @AppStorage(AppSettings.layoutMode) private var layoutRaw = LayoutMode.carousel.rawValue
     @AppStorage(AppSettings.backgroundStyle) private var backgroundRaw = BackgroundStyle.screenshot.rawValue
-    @AppStorage(AppSettings.showControllerHints) private var showHints = true
-    @AppStorage(AppSettings.directLaunch) private var directLaunch = true
-    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
-    @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
-    @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
-    @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
-    @AppStorage(AppSettings.autoMedia) private var autoMedia = true
-    @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
-    @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
-    @AppStorage(AppSettings.previewSound) private var previewSound = true
-    @AppStorage(AppSettings.platformBadges) private var platformBadges = true
-    @AppStorage(AppSettings.navigationSounds) private var navigationSounds = true
     @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
+    @AppStorage(AppSettings.platformBadges) private var platformBadges = true
+    @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
+    @AppStorage(AppSettings.previewSound) private var previewSound = true
+    @AppStorage(AppSettings.navigationSounds) private var navigationSounds = true
+    @AppStorage(AppSettings.startupSound) private var startupSound = true
+    @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
+    @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
+    @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
+    @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
+    @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
+    @AppStorage(AppSettings.autoMedia) private var autoMedia = true
+    @AppStorage(AppSettings.directLaunch) private var directLaunch = true
+    @AppStorage(AppSettings.showControllerHints) private var showHints = true
+
+    @State private var page: SettingsPage? = .appearance
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     @State private var exportDocument: BackupDocument?
     @State private var showExporter = false
     @State private var showImporter = false
     @State private var pendingImport: BackupFile?
     @State private var message: String?
-
     @State private var cacheSize: Int64 = 0
     @State private var videosSize: Int64 = 0
     @State private var confirmClearCache = false
     @State private var refreshProgress: (done: Int, total: Int)?
-    @State private var idProgress: (done: Int, total: Int)?
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        return build.isEmpty ? version : "\(version) (\(build))"
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Interface") {
-                    optionPicker(selection: $layoutRaw, options: LayoutMode.allCases.map {
-                        OptionItem(id: $0.rawValue, title: $0.title, subtitle: $0.subtitle, icon: $0.icon)
-                    })
-                }
-
-                Section {
-                    optionPicker(selection: $backgroundRaw, options: BackgroundStyle.allCases.map {
-                        OptionItem(id: $0.rawValue, title: $0.title, subtitle: $0.subtitle, icon: $0.icon)
-                    })
-                } header: {
-                    Text("Background")
-                } footer: {
-                    Text("Game screenshot uses each game's background image. Games without one show colour ambience.")
-                }
-
-                Section {
-                    optionPicker(selection: $videoPositionRaw, options: VideoPosition.allCases.map {
-                        OptionItem(id: $0.rawValue, title: $0.title, subtitle: $0.subtitle, icon: $0.icon)
-                    })
-                } header: {
-                    Text("Video position")
-                } footer: {
-                    Text("Applies to the Console carousel. Tap the full-screen button next to Play to watch a video full screen.")
-                }
-
-                previewsSection
-                homeSection
-                librarySection
-                mediaSection
-
-                Section {
-                    Toggle("Open games directly", isOn: $directLaunch)
-                    Button {
-                        testDirectLaunch()
-                    } label: {
-                        Label("Test direct launch with Safari", systemImage: "safari")
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            List(SettingsPage.allCases, selection: $page) { item in
+                NavigationLink(value: item) {
+                    HStack(spacing: 12) {
+                        Image(systemName: item.icon)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(page == item ? Color.white : Color.primary)
+                            .frame(width: 32, height: 32)
+                            .background(page == item ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.1)),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Text(item.title)
+                            .font(.body.weight(.medium))
                     }
-                    Button {
-                        let count = Launcher.installedApps().count
-                        let list = count > 0
-                            ? "iOS shares the app list: IG Arcade sees \(count) installed apps. Use \"Choose from installed apps\" in Edit."
-                            : "iOS doesn't share the full app list."
-                        let check = Launcher.canCheckInstalled
-                            ? "IG Arcade can check single app IDs, so \"Find app IDs automatically\" and the Installed labels work."
-                            : "iOS doesn't answer single app ID checks either. Use \"Read app ID from IPA file\" in Edit, or type the ID."
-                        message = "\(list) \(check)"
-                    } label: {
-                        Label("Check what iOS allows", systemImage: "checklist")
-                    }
-                    Button {
-                        Task { await findAppIDs() }
-                    } label: {
-                        if let progress = idProgress {
-                            HStack {
-                                ProgressView()
-                                Text("Checking \(progress.done) of \(progress.total)")
-                            }
-                        } else {
-                            Label("Find app IDs automatically", systemImage: "wand.and.stars")
-                        }
-                    }
-                    .disabled(idProgress != nil)
-                } header: {
-                    Text("Launching")
-                } footer: {
-                    Text("Opens games by their app ID, without the Shortcuts app appearing. This uses a hidden iOS feature, so it may not work on every iOS version. If it fails, the URL scheme or Shortcut is used.")
-                }
-
-                backupSection
-
-                Section {
-                    LabeledContent("Status") {
-                        Text(controller.isConnected ? (controller.controllerName ?? "Connected") : "Not connected")
-                            .foregroundStyle(controller.isConnected ? Theme.accentAlt : .secondary)
-                    }
-                    Toggle("Show controller hints", isOn: $showHints)
-                } header: {
-                    Text("Controller")
-                } footer: {
-                    Text("D-pad or left stick to move, A to play, B to close, Y for details, X to add, L/R to switch tabs, Menu for settings. On the detail screen X toggles Favourite.")
-                }
-
-                Section("Adding a game with a Shortcut") {
-                    ShortcutHowTo()
-                        .padding(.vertical, 4)
-                }
-
-                Section("About") {
-                    LabeledContent("Version", value: appVersion)
-                    LabeledContent("Games", value: "\(games.count)")
+                    .padding(.vertical, 2)
                 }
             }
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
                 }
             }
-            .fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .json,
-                          defaultFilename: BackupService.defaultFilename) { result in
-                switch result {
-                case .success: message = "Backup saved."
-                case .failure(let error): message = "Couldn't save the backup. \(error.localizedDescription)"
-                }
-            }
-            .confirmationDialog("Clear cached media?", isPresented: $confirmClearCache, titleVisibility: .visible) {
-                Button("Clear cache", role: .destructive) {
-                    MediaStore.clearCache()
-                    Task { await measureStorage() }
-                }
-            } message: {
-                Text("Removes downloaded screenshots. They download again when needed. Your own videos, artwork and background images are kept.")
+        } detail: {
+            NavigationStack {
+                content(for: page ?? .appearance)
+                    .navigationTitle((page ?? .appearance).title)
+                    .navigationBarTitleDisplayMode(.large)
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+        .navigationSplitViewStyle(.balanced)
+        .fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .json,
+                      defaultFilename: BackupService.defaultFilename) { result in
             switch result {
-            case .success(let url):
-                let accessing = url.startAccessingSecurityScopedResource()
-                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    pendingImport = try BackupService.decode(Data(contentsOf: url))
-                } catch {
-                    message = "That file isn't an IG Arcade backup."
-                }
-            case .failure(let error):
-                message = "Couldn't open the file. \(error.localizedDescription)"
+            case .success: message = "Backup saved."
+            case .failure(let error): message = "Couldn't save the backup. \(error.localizedDescription)"
             }
+        }
+        .background {
+            // Separate host view so the importer never collides with the exporter.
+            Color.clear
+                .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+                    switch result {
+                    case .success(let url):
+                        let accessing = url.startAccessingSecurityScopedResource()
+                        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                        do {
+                            pendingImport = try BackupService.decode(Data(contentsOf: url))
+                        } catch {
+                            message = "That file isn't an IG Arcade backup."
+                        }
+                    case .failure(let error):
+                        message = "Couldn't open the file. \(error.localizedDescription)"
+                    }
+                }
         }
         .confirmationDialog(importTitle,
                             isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
@@ -185,32 +147,226 @@ struct SettingsView: View {
         } message: {
             Text("Add keeps your current games and updates matching ones. Replace deletes your current games first.")
         }
+        .confirmationDialog("Clear cached screenshots?", isPresented: $confirmClearCache, titleVisibility: .visible) {
+            Button("Clear cache", role: .destructive) {
+                MediaStore.clearCache()
+                Task { await measureStorage() }
+            }
+        } message: {
+            Text("Removes downloaded screenshots. They download again when needed. Your own videos, artwork and background images are kept.")
+        }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         }
         .task { await measureStorage() }
     }
 
-    // MARK: - Sections
+    // MARK: - Pages
 
-    private var previewsSection: some View {
-        Section {
-            Toggle("Play trailers automatically", isOn: $autoPreviews)
-            Toggle("Preview sound", isOn: $previewSound)
-            Toggle("Ambient effects", isOn: $ambientEffects)
-            Toggle("Navigation sounds", isOn: $navigationSounds)
-            Toggle("Ambient background tone", isOn: $ambientSounds)
-            Picker("Animation", selection: $intensityRaw) {
-                ForEach(AnimationIntensity.allCases) { option in
-                    Text(option.title).tag(option.rawValue)
-                }
-            }
-            .pickerStyle(.segmented)
-        } header: {
-            Text("Previews and effects")
-        } footer: {
-            Text("Selecting a game shows its background image; tap Trailer to watch the video. Turn on Play trailers automatically to have the trailer start as soon as you select a game. With Preview sound on, videos play with sound, also in silent mode; turn it off for silent previews. Ambient effects add drifting light particles; navigation sounds play a soft tick when you move between games and a whoosh when one launches; the ambient background tone adds a soft hum. In Low Power Mode previews pause and animation is reduced.")
+    @ViewBuilder
+    private func content(for page: SettingsPage) -> some View {
+        switch page {
+        case .appearance: appearancePage
+        case .soundMotion: soundPage
+        case .library: libraryPage
+        case .media: mediaPage
+        case .launching: launchingPage
+        case .backup: backupPage
+        case .controller: controllerPage
+        case .about: aboutPage
         }
+    }
+
+    private var appearancePage: some View {
+        Form {
+            Section("Interface") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 12) {
+                    ForEach(LayoutMode.allCases) { mode in
+                        LayoutThumbnail(mode: mode, selected: layoutRaw == mode.rawValue) {
+                            layoutRaw = mode.rawValue
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+
+            Section {
+                Picker("Background", selection: $backgroundRaw) {
+                    ForEach(BackgroundStyle.allCases) { style in
+                        Text(shortTitle(style)).tag(style.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Picker("Video position", selection: $videoPositionRaw) {
+                    ForEach(VideoPosition.allCases) { position in
+                        Text(position == .background ? "Background" : "Banner").tag(position.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Platform badges on covers", isOn: $platformBadges)
+            } header: {
+                Text("Look")
+            } footer: {
+                Text("Background: the game's screenshot, colours from its cover, or a neon grid. Video position applies to the Console carousel.")
+            }
+        }
+    }
+
+    private func shortTitle(_ style: BackgroundStyle) -> String {
+        switch style {
+        case .screenshot: return "Screenshot"
+        case .ambience: return "Colours"
+        case .neon: return "Neon"
+        }
+    }
+
+    private var soundPage: some View {
+        Form {
+            Section {
+                Toggle("Navigation sounds", isOn: $navigationSounds)
+                Toggle("Startup sound", isOn: $startupSound)
+                Toggle("Preview sound", isOn: $previewSound)
+                Toggle("Ambient background tone", isOn: $ambientSounds)
+            } header: {
+                Text("Sound")
+            } footer: {
+                Text("Navigation sounds: a soft tick when you move between games and a whoosh when one starts. Startup sound plays with the opening animation. Preview sound also plays when the iPad is set to silent.")
+            }
+
+            Section {
+                Toggle("Play trailers automatically", isOn: $autoPreviews)
+                Toggle("Ambient effects", isOn: $ambientEffects)
+                Toggle("Startup animation", isOn: $bootAnimation)
+                Picker("Animation", selection: $intensityRaw) {
+                    ForEach(AnimationIntensity.allCases) { option in
+                        Text(option.title).tag(option.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Motion")
+            } footer: {
+                Text("Ambient effects add drifting light particles. In Low Power Mode trailers pause and animation is reduced.")
+            }
+        }
+    }
+
+    private var libraryPage: some View {
+        Form {
+            Section {
+                Toggle("Tap opens detail screen", isOn: $tapOpensDetails)
+            } footer: {
+                Text("With this off, tapping a selected game starts it. The Play button always starts the game.")
+            }
+            Section {
+                NavigationLink {
+                    PlatformLogosView(platforms: platformNames)
+                        .environment(\.platformLogos, logoImages)
+                } label: {
+                    LabeledContent("Platform logos", value: logos.isEmpty ? "Built-in" : "\(logos.count) custom")
+                }
+                LabeledContent("Folders", value: "\(folders.count)")
+                LabeledContent("Games", value: "\(games.count)")
+            } footer: {
+                Text("Make folders with the + Folder chip on the home screen or from a game's menu. Hold a folder chip to edit or delete it.")
+            }
+        }
+    }
+
+    private var mediaPage: some View {
+        Form {
+            Section {
+                Toggle("Get game info automatically", isOn: $autoMedia)
+                Button {
+                    Task { await refreshAllMedia() }
+                } label: {
+                    if let progress = refreshProgress {
+                        HStack {
+                            ProgressView()
+                            Text("Updating \(progress.done) of \(progress.total)")
+                        }
+                    } else {
+                        Label("Update all games now", systemImage: "arrow.down.circle")
+                    }
+                }
+                .disabled(refreshProgress != nil || games.isEmpty)
+            } footer: {
+                Text("Fills in release date, genre, developer, publisher and description from Wikipedia, plus App Store screenshots and trailers for games with an app ID. Only game names and app IDs are sent.")
+            }
+            Section("Storage") {
+                LabeledContent("Cached screenshots", value: MediaStore.formatted(cacheSize))
+                LabeledContent("Your videos", value: MediaStore.formatted(videosSize))
+                Button("Clear cached screenshots", role: .destructive) { confirmClearCache = true }
+            }
+        }
+    }
+
+    private var launchingPage: some View {
+        Form {
+            Section {
+                Toggle("Open games directly", isOn: $directLaunch)
+            } footer: {
+                Text("Opens games by their app ID, so the Shortcuts app doesn't appear. Games without an app ID open through their URL scheme or Shortcut. Set these per game in Edit.")
+            }
+        }
+    }
+
+    private var backupPage: some View {
+        Form {
+            Section {
+                Button {
+                    exportBackup()
+                } label: {
+                    Label("Export backup", systemImage: "square.and.arrow.up")
+                }
+                .disabled(games.isEmpty)
+                Button {
+                    showImporter = true
+                } label: {
+                    Label("Import backup", systemImage: "square.and.arrow.down")
+                }
+            } footer: {
+                Text("One file with all games, folders, artwork, background images, play stats, platform logos and settings. Your own videos aren't included, to keep the file small.")
+            }
+        }
+    }
+
+    private var controllerPage: some View {
+        Form {
+            Section {
+                LabeledContent("Status") {
+                    Text(controller.isConnected ? (controller.controllerName ?? "Connected") : "Not connected")
+                        .foregroundStyle(controller.isConnected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                }
+                Toggle("Show button hints", isOn: $showHints)
+            }
+            Section("Buttons") {
+                LabeledContent("D-pad / left stick", value: "Move")
+                LabeledContent("A", value: "Play")
+                LabeledContent("B", value: "Back / close")
+                LabeledContent("Y", value: "Details")
+                LabeledContent("X", value: "Add game (Favourite on details)")
+                LabeledContent("L / R", value: "Switch tabs")
+                LabeledContent("Menu", value: "Settings")
+            }
+        }
+    }
+
+    private var aboutPage: some View {
+        Form {
+            Section {
+                LabeledContent("Version", value: appVersion)
+                LabeledContent("Games", value: "\(games.count)")
+                LabeledContent("Folders", value: "\(folders.count)")
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private var importTitle: String {
+        let count = pendingImport?.games.count ?? 0
+        return count == 1 ? "Import 1 game?" : "Import \(count) games?"
     }
 
     private var platformNames: [String] {
@@ -223,23 +379,6 @@ struct SettingsView: View {
         return result.sorted()
     }
 
-    private var librarySection: some View {
-        Section {
-            Toggle("Platform badges on covers", isOn: $platformBadges)
-            NavigationLink {
-                PlatformLogosView(platforms: platformNames)
-                    .environment(\.platformLogos, logoImages)
-            } label: {
-                LabeledContent("Platform logos", value: logos.isEmpty ? "Built-in" : "\(logos.count) custom")
-            }
-            LabeledContent("Folders", value: "\(folders.count)")
-        } header: {
-            Text("Library")
-        } footer: {
-            Text("Make and edit folders with the + Folder chip on the home screen, or from a game's menu. Hold a folder chip to edit or delete it.")
-        }
-    }
-
     private var logoImages: [String: UIImage] {
         var result: [String: UIImage] = [:]
         for logo in logos {
@@ -248,143 +387,6 @@ struct SettingsView: View {
             }
         }
         return result
-    }
-
-    private var homeSection: some View {
-        Section {
-            Toggle("Tap opens detail screen", isOn: $tapOpensDetails)
-            Toggle("Startup animation", isOn: $bootAnimation)
-        } header: {
-            Text("Home screen")
-        } footer: {
-            Text("With the detail screen off, tapping a selected game starts it. The Play button always starts the game.")
-        }
-    }
-
-    private var mediaSection: some View {
-        Section {
-            Toggle("Get media automatically", isOn: $autoMedia)
-            Button {
-                Task { await refreshAllMedia() }
-            } label: {
-                if let progress = refreshProgress {
-                    HStack {
-                        ProgressView()
-                        Text("Updating \(progress.done) of \(progress.total)")
-                    }
-                } else {
-                    Label("Update media for all games", systemImage: "arrow.down.circle")
-                }
-            }
-            .disabled(refreshProgress != nil || games.isEmpty)
-            LabeledContent("Cached screenshots", value: MediaStore.formatted(cacheSize))
-            LabeledContent("Your videos", value: MediaStore.formatted(videosSize))
-            Button("Clear cached media", role: .destructive) { confirmClearCache = true }
-        } header: {
-            Text("Media and storage")
-        } footer: {
-            Text("Automatic media fills in release date, genre, developer, publisher and description from Wikipedia for every game, plus App Store screenshots and preview video for games with an app ID. Only game names and app IDs are sent. To replace a game's artwork or video, open the game and tap Edit.")
-        }
-    }
-
-    private var backupSection: some View {
-        Section {
-            Button {
-                exportBackup()
-            } label: {
-                Label("Export backup", systemImage: "square.and.arrow.up")
-            }
-            .disabled(games.isEmpty)
-            Button {
-                showImporter = true
-            } label: {
-                Label("Import backup", systemImage: "square.and.arrow.down")
-            }
-        } header: {
-            Text("Backup")
-        } footer: {
-            Text("Saves all games, artwork, background images, play stats, favourites and settings to one file. Your own videos aren't included, to keep the file small. Your shortcuts stay in the Shortcuts app and sync with iCloud; the backup keeps which shortcut each game uses.")
-        }
-    }
-
-    private var importTitle: String {
-        let count = pendingImport?.games.count ?? 0
-        return count == 1 ? "Import 1 game?" : "Import \(count) games?"
-    }
-
-    // MARK: - Option picker
-
-    private struct OptionItem: Identifiable {
-        let id: String
-        let title: String
-        let subtitle: String
-        let icon: String
-    }
-
-    private func optionPicker(selection: Binding<String>, options: [OptionItem]) -> some View {
-        Picker("Option", selection: selection) {
-            ForEach(options) { option in
-                HStack(spacing: 14) {
-                    Image(systemName: option.icon)
-                        .font(.title3)
-                        .foregroundStyle(Theme.accentGradient)
-                        .frame(width: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option.title).font(.body.weight(.semibold))
-                        Text(option.subtitle).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .tag(option.id)
-            }
-        }
-        .pickerStyle(.inline)
-        .labelsHidden()
-    }
-
-    // MARK: - Actions
-
-    /// For games without an app ID: searches the App Store by name and keeps a result only
-    /// when iOS confirms that app ID is installed on this iPad, so it never guesses wrong.
-    private func findAppIDs() async {
-        let targets = games.filter { $0.bundleID.trimmed.isEmpty }
-        guard !targets.isEmpty else {
-            message = "All games already have an app ID."
-            return
-        }
-        guard Launcher.canCheckInstalled else {
-            message = "iOS doesn't let IG Arcade check which apps are installed, so app IDs can't be found automatically. Open a game, tap Edit, and use \"Read app ID from IPA file\" or type the ID."
-            return
-        }
-        let installed = Launcher.installedApps()
-        var found: [String] = []
-        idProgress = (0, targets.count)
-        for (index, game) in targets.enumerated() {
-            if let match = installed.first(where: { $0.name.localizedCaseInsensitiveCompare(game.name) == .orderedSame }) {
-                game.bundleID = match.bundleID
-                found.append(game.name)
-            } else if let results = try? await AppStoreSearch.search(game.name),
-                      let match = results.first(where: { Launcher.isInstalled(bundleID: $0.bundleId) == true }) {
-                game.bundleID = match.bundleId
-                if game.platform.trimmed.isEmpty { game.platform = "iOS" }
-                found.append(game.name)
-            }
-            idProgress = (index + 1, targets.count)
-        }
-        try? context.save()
-        idProgress = nil
-        let missing = targets.count - found.count
-        if found.isEmpty {
-            message = "No app IDs found. Sideloaded games often have a changed ID; open the game, tap Edit, and use \"Read app ID from IPA file\" or type the ID from FlareStore."
-        } else {
-            message = "Found app IDs for \(found.joined(separator: ", "))." + (missing > 0 ? " \(missing) game(s) still need one: use \"Read app ID from IPA file\" in Edit." : "")
-        }
-    }
-
-    /// Safari is always installed, so this shows whether iOS allows opening apps by ID at all.
-    private func testDirectLaunch() {
-        if !Launcher.openApp(bundleID: "com.apple.mobilesafari") {
-            message = "iOS blocked direct launch on this iPad. Games will open through their URL scheme or Shortcut instead."
-        }
     }
 
     private func measureStorage() async {
@@ -424,5 +426,76 @@ struct SettingsView: View {
         BackupService.restore(backup, replace: replace, existing: games, context: context)
         pendingImport = nil
         message = backup.games.count == 1 ? "Imported 1 game." : "Imported \(backup.games.count) games."
+    }
+}
+
+/// Small picture of a home-screen layout, for the Interface picker.
+private struct LayoutThumbnail: View {
+    let mode: LayoutMode
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                preview
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 74)
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.12)),
+                                          lineWidth: selected ? 3 : 1)
+                    }
+                Text(shortName)
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(mode.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var shortName: String {
+        switch mode {
+        case .carousel: return "Carousel"
+        case .library: return "Library"
+        case .hero: return "Hero"
+        case .split: return "List"
+        }
+    }
+
+    private func block(_ w: CGFloat, _ h: CGFloat, highlighted: Bool = false) -> some View {
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
+            .fill(highlighted ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.35)))
+            .frame(width: w, height: h)
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        switch mode {
+        case .carousel:
+            HStack(spacing: 5) {
+                block(14, 26)
+                block(22, 40, highlighted: selected)
+                block(14, 26)
+            }
+        case .library:
+            VStack(spacing: 4) {
+                HStack(spacing: 4) { block(16, 20); block(16, 20); block(16, 20); block(16, 20) }
+                HStack(spacing: 4) { block(16, 20); block(16, 20, highlighted: selected); block(16, 20); block(16, 20) }
+            }
+        case .hero:
+            VStack(spacing: 5) {
+                block(78, 30, highlighted: selected)
+                HStack(spacing: 4) { block(14, 14); block(14, 14); block(14, 14); block(14, 14); block(14, 14) }
+            }
+        case .split:
+            HStack(spacing: 6) {
+                VStack(spacing: 3) { block(34, 8, highlighted: selected); block(34, 8); block(34, 8); block(34, 8) }
+                block(30, 44)
+            }
+        }
     }
 }

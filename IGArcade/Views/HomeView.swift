@@ -57,6 +57,7 @@ struct HomeView: View {
     @State private var sheet: ActiveSheet?
     @State private var detailGame: Game?
     @State private var trailerGame: Game?
+    @State private var showSettings = false
     /// The game the current layout has selected; drives the background and preview.
     @State private var focusedGame: Game?
     /// Bumped when the detail screen closes so the home preview restarts.
@@ -174,6 +175,11 @@ struct HomeView: View {
             }
             .environment(\.platformLogos, logoImages)
         }
+        .fullScreenCover(isPresented: $showSettings) {
+            SettingsView()
+                .environmentObject(controller)
+                .environment(\.platformLogos, logoImages)
+        }
         .fullScreenCover(item: $detailGame, onDismiss: {
             // The detail screen's trailer stops when it closes.
             PreviewPlayer.shared.stop()
@@ -259,7 +265,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var content: some View {
-        let active = sheet == nil && detailGame == nil && trailerGame == nil
+        let active = sheet == nil && detailGame == nil && trailerGame == nil && !showSettings
         let shown = filteredGames
         let tabGames = tab.filter(shown)
 
@@ -434,7 +440,7 @@ struct HomeView: View {
             .accessibilityLabel("Interface")
 
             GlassIconButton(symbol: "plus", label: "Add game") { sheet = .add }
-            GlassIconButton(symbol: "gearshape.fill", label: "Settings") { sheet = .settings }
+            GlassIconButton(symbol: "gearshape.fill", label: "Settings") { showSettings = true }
         }
     }
 
@@ -471,6 +477,10 @@ struct HomeView: View {
     // MARK: - Controller (navigation, A and Y are handled by each layout)
 
     private func handle(_ input: ControllerInput) {
+        if showSettings {
+            if input == .b { showSettings = false }
+            return
+        }
         if detailGame != nil || trailerGame != nil { return }
         if sheet != nil {
             if input == .b { sheet = nil }
@@ -478,7 +488,7 @@ struct HomeView: View {
         }
         switch input {
         case .x: sheet = .add
-        case .menu: sheet = .settings
+        case .menu: showSettings = true
         case .leftShoulder: switchTab(by: -1)
         case .rightShoulder: switchTab(by: 1)
         default: break

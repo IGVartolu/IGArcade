@@ -7,6 +7,7 @@ struct BootView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
+    @AppStorage(AppSettings.startupSound) private var startupSound = true
 
     @State private var ring: CGFloat = 0
     @State private var logoIn = false
@@ -60,6 +61,7 @@ struct BootView: View {
 
     private func run() async {
         let intensity = AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion)
+        if startupSound { AmbientAudio.shared.startupChime() }
         if intensity == 0 {
             ring = 1; logoIn = true; wordIn = true
             try? await Task.sleep(for: .seconds(0.6))
@@ -73,6 +75,7 @@ struct BootView: View {
         withAnimation(.easeOut(duration: 0.7)) { wordIn = true; glow = true }
         try? await Task.sleep(for: .seconds(0.9))
         withAnimation(.easeOut(duration: 0.12)) { flash = true }
+        if startupSound { AmbientAudio.shared.whoosh(force: true) }
         try? await Task.sleep(for: .seconds(0.12))
         finish()
     }
