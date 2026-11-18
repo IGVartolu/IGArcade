@@ -119,24 +119,30 @@ enum MediaFetcher {
            let video = await AppStoreSearch.previewVideoURL(appID: game.appStoreID) {
             game.previewVideoURL = video
         }
-        // Release date, genre, developer, publisher and description from Wikidata/Wikipedia.
+        // Release date, genre, developer, publisher and description from Wikipedia/Wikidata.
+        var tryAgainLater = false
         let missingInfo = game.releaseDate == nil || game.genre.trimmed.isEmpty || game.appDescription.trimmed.isEmpty
         if missingInfo {
-            var info: GameInfo?
-            if !game.wikidataID.isEmpty {
-                info = try? await GameInfoService.info(for: game.wikidataID)
-            } else {
-                info = await GameInfoService.bestMatch(for: game.name)
-            }
-            if let info {
-                game.apply(info, overwrite: false)
-                if game.coverData == nil, let data = await AppStoreSearch.download(info.imageURL) {
-                    game.coverData = ImageProcessor.coverData(from: data)
-                    GamePalette.invalidate(game)
+            do {
+                let info: GameInfo?
+                if !game.wikidataID.isEmpty {
+                    info = try await GameInfoService.info(for: game.wikidataID)
+                } else {
+                    info = try await GameInfoService.bestMatch(for: game.name, platform: game.platform)
                 }
+                if let info {
+                    game.apply(info, overwrite: false)
+                    if game.coverData == nil, let data = await AppStoreSearch.download(info.imageURL) {
+                        game.coverData = ImageProcessor.coverData(from: data)
+                        GamePalette.invalidate(game)
+                    }
+                }
+            } catch {
+                // Offline or Wikimedia busy: don't mark as checked, so it's tried again next time.
+                tryAgainLater = true
             }
         }
-        game.mediaCheckedAt = .now
+        if !tryAgainLater { game.mediaCheckedAt = .now }
         try? game.modelContext?.save()
     }
 }
