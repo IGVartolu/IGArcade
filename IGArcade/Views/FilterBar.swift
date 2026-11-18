@@ -61,9 +61,9 @@ struct FilterBar: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 20)
             .padding(.vertical, 6)
         }
+        .contentMargins(.horizontal, 28, for: .scrollContent)
         .scrollClipDisabled()
         .animation(.snappy, value: filter)
     }

@@ -117,6 +117,7 @@ struct HeroView: View {
                                 .padding(.vertical, 6)
                         }
                         .buttonStyle(.glassProminent)
+                        .tint(GamePalette.buttonColor(for: game))
                         TrailerButton(game: game, action: actions.trailer)
                         GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
                     }

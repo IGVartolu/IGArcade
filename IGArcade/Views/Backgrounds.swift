@@ -300,6 +300,14 @@ enum GamePalette {
         }
     }
 
+    /// Deep version of the artwork's main colour, so white text on it stays readable.
+    static func buttonColor(for game: Game?) -> Color {
+        guard let color = uiColors(for: game).first else { return Theme.accent }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return Color(hue: Double(h), saturation: Double(max(s, 0.65)), brightness: 0.6)
+    }
+
     static func invalidate(_ game: Game) {
         cache[game.uuid] = nil
     }

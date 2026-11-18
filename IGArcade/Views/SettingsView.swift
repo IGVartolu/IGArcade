@@ -20,11 +20,11 @@ struct SettingsView: View {
     @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @AppStorage(AppSettings.autoMedia) private var autoMedia = true
-    @AppStorage(AppSettings.gameOfTheDay) private var gameOfTheDay = true
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
     @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
     @AppStorage(AppSettings.previewSound) private var previewSound = true
     @AppStorage(AppSettings.platformBadges) private var platformBadges = true
+    @AppStorage(AppSettings.navigationSounds) private var navigationSounds = true
     @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
 
     @State private var exportDocument: BackupDocument?
@@ -198,7 +198,8 @@ struct SettingsView: View {
             Toggle("Play trailers automatically", isOn: $autoPreviews)
             Toggle("Preview sound", isOn: $previewSound)
             Toggle("Ambient effects", isOn: $ambientEffects)
-            Toggle("Ambient sounds", isOn: $ambientSounds)
+            Toggle("Navigation sounds", isOn: $navigationSounds)
+            Toggle("Ambient background tone", isOn: $ambientSounds)
             Picker("Animation", selection: $intensityRaw) {
                 ForEach(AnimationIntensity.allCases) { option in
                     Text(option.title).tag(option.rawValue)
@@ -208,7 +209,7 @@ struct SettingsView: View {
         } header: {
             Text("Previews and effects")
         } footer: {
-            Text("Selecting a game shows its background image; tap Trailer to watch the video. Turn on Play trailers automatically to have the trailer start as soon as you select a game. With Preview sound on, videos play with sound, also in silent mode; turn it off for silent previews. Ambient effects add drifting light particles; ambient sounds add a soft background tone and navigation clicks, following the silent switch. In Low Power Mode previews pause and animation is reduced.")
+            Text("Selecting a game shows its background image; tap Trailer to watch the video. Turn on Play trailers automatically to have the trailer start as soon as you select a game. With Preview sound on, videos play with sound, also in silent mode; turn it off for silent previews. Ambient effects add drifting light particles; navigation sounds play a soft tick when you move between games and a whoosh when one launches; the ambient background tone adds a soft hum. In Low Power Mode previews pause and animation is reduced.")
         }
     }
 
@@ -252,7 +253,6 @@ struct SettingsView: View {
     private var homeSection: some View {
         Section {
             Toggle("Tap opens detail screen", isOn: $tapOpensDetails)
-            Toggle("Game of the Day", isOn: $gameOfTheDay)
             Toggle("Startup animation", isOn: $bootAnimation)
         } header: {
             Text("Home screen")

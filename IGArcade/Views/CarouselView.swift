@@ -46,9 +46,10 @@ struct CarouselView: View {
     // MARK: - Full background (video behind everything)
 
     private func backgroundLayout(size: CGSize) -> some View {
-        let tileHeight = max(120, min(size.height * 0.55, 440))
+        let rowHeight = continueRowHeight(size)
+        let tileHeight = max(110, min(size.height * 0.42, 400))
 
-        return VStack(spacing: 16) {
+        return VStack(spacing: 14) {
             Spacer(minLength: 0)
             coverRow(tileHeight: tileHeight, width: size.width)
             if let game = games[safe: selectedIndex] {
@@ -66,15 +67,23 @@ struct CarouselView: View {
                 .padding(.horizontal)
             }
             Spacer(minLength: 0)
+            ContinueRow(games: games, height: rowHeight, actions: actions)
+                .padding(.bottom, 12)
         }
+    }
+
+    /// Height of the bottom row's cards; leaves room for the covers on small screens.
+    private func continueRowHeight(_ size: CGSize) -> CGFloat {
+        max(70, min(size.height * 0.14, 120))
     }
 
     // MARK: - Top banner (video in a wide band, covers below)
 
     private func bannerLayout(size: CGSize) -> some View {
         let horizontalPadding: CGFloat = size.width > 700 ? 28 : 16
-        let bannerHeight = max(200, size.height * 0.58)
-        let tileHeight = max(100, min(size.height * 0.30, 300))
+        let rowHeight = continueRowHeight(size)
+        let bannerHeight = max(200, size.height * 0.48)
+        let tileHeight = max(90, min(size.height * 0.22, 260))
 
         return VStack(spacing: 12) {
             if let game = games[safe: selectedIndex] {
@@ -84,6 +93,8 @@ struct CarouselView: View {
             }
             coverRow(tileHeight: tileHeight, width: size.width)
             Spacer(minLength: 0)
+            ContinueRow(games: games, height: rowHeight, actions: actions)
+                .padding(.bottom, 12)
         }
     }
 
@@ -133,6 +144,7 @@ struct CarouselView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.glassProminent)
+                    .tint(GamePalette.buttonColor(for: game))
                     TrailerButton(game: game, action: actions.trailer)
                     GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
                 }
@@ -199,6 +211,7 @@ struct CarouselView: View {
                     .padding(.vertical, 6)
             }
             .buttonStyle(.glassProminent)
+            .tint(GamePalette.buttonColor(for: game))
             TrailerButton(game: game, action: actions.trailer)
             GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
         }

@@ -9,6 +9,7 @@ struct IGArcadeApp: App {
 
     @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
     @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
+    @AppStorage(AppSettings.navigationSounds) private var navigationSounds = true
     @AppStorage(AppSettings.previewSound) private var previewSound = true
     @State private var showBoot = true
 
@@ -32,7 +33,11 @@ struct IGArcadeApp: App {
             }
             .preferredColorScheme(.dark)
             .tint(Theme.accent)
-            .onAppear { AmbientAudio.shared.setEnabled(ambientSounds) }
+            .onAppear {
+                AmbientAudio.shared.setEffectsEnabled(navigationSounds)
+                AmbientAudio.shared.setEnabled(ambientSounds)
+            }
+            .onChange(of: navigationSounds) { _, enabled in AmbientAudio.shared.setEffectsEnabled(enabled) }
             .onChange(of: ambientSounds) { _, enabled in AmbientAudio.shared.setEnabled(enabled) }
             .onChange(of: previewSound) { _, enabled in
                 AmbientAudio.shared.configureSession(previewSound: enabled)

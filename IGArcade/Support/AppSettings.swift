@@ -18,11 +18,12 @@ enum AppSettings {
     static let previewSound = "previewSound"
     static let videoPosition = "videoPosition"
     static let platformBadges = "platformBadges"
+    static let navigationSounds = "navigationSounds"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
-        videoPosition, platformBadges,
+        videoPosition, platformBadges, navigationSounds,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.

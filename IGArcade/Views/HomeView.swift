@@ -36,7 +36,6 @@ struct HomeView: View {
     @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
-    @AppStorage(AppSettings.gameOfTheDay) private var gameOfTheDayEnabled = true
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
     @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
 
@@ -51,6 +50,9 @@ struct HomeView: View {
 
     @State private var tab: HomeTab = .all
     @State private var filter: LibraryFilter = .all
+    @State private var searchText = ""
+    @State private var showSearch = false
+    @FocusState private var searchFocused: Bool
     @State private var sheet: ActiveSheet?
     @State private var detailGame: Game?
     @State private var trailerGame: Game?
@@ -65,12 +67,16 @@ struct HomeView: View {
         AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion)
     }
 
-    private var gameOfTheDay: Game? {
-        gameOfTheDayEnabled ? Game.gameOfTheDay(from: allGames) : nil
-    }
 
     /// Games after the folder/platform filter (before the All/Recent/... tab).
     private var filteredGames: [Game] {
+        let query = searchText.trimmed
+        let base = filterGames
+        guard !query.isEmpty else { return base }
+        return base.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.platform.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var filterGames: [Game] {
         switch filter {
         case .all:
             return allGames
@@ -286,7 +292,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var filterEmpty: some View {
-        switch filter {
+        switch searchText.trimmed.isEmpty ? filter : .all {
         case .folder(let id):
             let folder = folders.first { $0.id == id }
             FilterEmptyView(title: "\(folder?.name ?? "This folder") is empty",
@@ -299,7 +305,11 @@ struct HomeView: View {
                             message: "Set a game's platform in Edit to show it here.",
                             actionTitle: nil) {}
         case .all:
-            EmptyView()
+            FilterEmptyView(title: "No results",
+                            message: "No games match \"\(searchText.trimmed)\".",
+                            actionTitle: "Clear search") {
+                searchText = ""
+            }
         }
     }
 
@@ -311,26 +321,57 @@ struct HomeView: View {
             VStack(spacing: 12) {
                 HStack {
                     logo
-                    Spacer()
+                    Spacer(minLength: 8)
                     toolbarButtons
                 }
+                if showSearch { searchField }
                 if showsTabPicker { tabPicker }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.top, 8)
         } else {
-            HStack(spacing: 16) {
-                logo
-                Spacer()
-                if showsTabPicker {
-                    tabPicker.frame(width: 440)
-                    Spacer()
+            VStack(spacing: 10) {
+                HStack(spacing: 16) {
+                    logo
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    if showsTabPicker {
+                        tabPicker
+                            .frame(minWidth: 0, maxWidth: 440)
+                        Spacer(minLength: 8)
+                    }
+                    toolbarButtons
+                        .layoutPriority(2)
                 }
-                toolbarButtons
+                if showSearch { searchField }
             }
             .padding(.horizontal, 28)
             .padding(.top, 16)
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search games or platforms", text: $searchText)
+                .focused($searchFocused)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     private var logo: some View {
@@ -357,9 +398,10 @@ struct HomeView: View {
 
     private var toolbarButtons: some View {
         HStack(spacing: 10) {
-            if let gameOfTheDay {
-                GlassIconButton(symbol: "sparkles", label: "Game of the Day: \(gameOfTheDay.name)") {
-                    detailGame = gameOfTheDay
+            GlassIconButton(symbol: showSearch ? "xmark" : "magnifyingglass", label: showSearch ? "Close search" : "Search games") {
+                withAnimation(.snappy) {
+                    showSearch.toggle()
+                    if showSearch { searchFocused = true } else { searchText = "" }
                 }
             }
 
@@ -392,7 +434,7 @@ struct HomeView: View {
             sheet = .edit(game)
             return
         }
-        AmbientAudio.shared.click(high: true)
+        AmbientAudio.shared.whoosh()
         game.lastPlayed = .now
         game.playCount += 1
         try? context.save()

@@ -128,6 +128,7 @@ struct GameDetailView: View {
                                 .padding(.vertical, 6)
                         }
                         .buttonStyle(.glassProminent)
+                        .tint(GamePalette.buttonColor(for: game))
                         GlassIconButton(symbol: game.isFavorite ? "heart.fill" : "heart",
                                         label: game.isFavorite ? "Remove from Favourites" : "Add to Favourites") {
                             actions.toggleFavorite(game)
@@ -140,10 +141,10 @@ struct GameDetailView: View {
                                 Label(playingTrailer ? "Banner" : "Trailer",
                                       systemImage: playingTrailer ? "photo.fill" : "play.rectangle.fill")
                                     .font(.headline)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
                             }
-                            .buttonStyle(.glass)
+                            .buttonStyle(FrostedButtonStyle())
                             if playingTrailer {
                                 GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
                                     showFullscreen = true

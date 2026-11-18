@@ -149,10 +149,10 @@ struct TrailerButton: View {
             } label: {
                 Label("Trailer", systemImage: "play.rectangle.fill")
                     .font(.headline)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(FrostedButtonStyle())
         }
     }
 }
