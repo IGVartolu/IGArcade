@@ -32,6 +32,13 @@ struct GameEditorView: View {
     @State private var releaseDate: Date?
     @State private var wikidataID: String
     @State private var showInfoSearch = false
+    @State private var suggestions: [GameInfoCandidate] = []
+    @State private var isSuggesting = false
+    /// Name at the moment a suggestion was picked; suggestions hide until the name changes again.
+    @State private var pickedName: String
+    @State private var pickedID: String?
+    @State private var showCoverPhotos = false
+    @State private var showBackdropPhotos = false
     @State private var isLoadingInfo = false
     @State private var infoMessage: String?
     @State private var screenshotURLs: [String]
@@ -90,6 +97,7 @@ struct GameEditorView: View {
         _publisher = State(initialValue: game?.publisher ?? "")
         _releaseDate = State(initialValue: game?.releaseDate)
         _wikidataID = State(initialValue: game?.wikidataID ?? "")
+        _pickedName = State(initialValue: game?.name ?? "")
         _screenshotURLs = State(initialValue: game?.screenshotURLs ?? [])
     }
 
@@ -127,6 +135,9 @@ struct GameEditorView: View {
             }
             .onChange(of: coverItem) { _, item in loadPhoto(item, into: .cover) }
             .onChange(of: backdropItem) { _, item in loadPhoto(item, into: .backdrop) }
+            .photosPicker(isPresented: $showCoverPhotos, selection: $coverItem, matching: .images)
+            .photosPicker(isPresented: $showBackdropPhotos, selection: $backdropItem, matching: .images)
+            .task(id: name) { await suggest(for: name) }
             .onChange(of: videoItem) { _, item in loadVideo(item) }
             .onChange(of: screenshotItems) { _, items in addScreenshots(items) }
             .fileImporter(isPresented: Binding(get: { importTarget != nil }, set: { if !$0 { importTarget = nil } }),
@@ -172,12 +183,11 @@ struct GameEditorView: View {
     // MARK: - Sidebar
 
     private enum EditorPage: String, CaseIterable, Identifiable {
-        case find, art, trailer, details, opens, folders
+        case details, opens, art, trailer, folders
         var id: String { rawValue }
 
         var title: String {
             switch self {
-            case .find: return "Find game"
             case .art: return "Artwork"
             case .trailer: return "Trailer"
             case .details: return "Details"
@@ -188,7 +198,6 @@ struct GameEditorView: View {
 
         var icon: String {
             switch self {
-            case .find: return "magnifyingglass"
             case .art: return "photo.on.rectangle"
             case .trailer: return "play.rectangle.fill"
             case .details: return "text.alignleft"
@@ -200,7 +209,7 @@ struct GameEditorView: View {
 
     @State private var page: EditorPage?
 
-    private var currentPage: EditorPage { page ?? (game == nil ? .find : .details) }
+    private var currentPage: EditorPage { page ?? .details }
 
     private var hasLaunchMethod: Bool {
         !bundleID.trimmed.isEmpty || !urlScheme.trimmed.isEmpty || !shortcutName.trimmed.isEmpty
@@ -208,7 +217,6 @@ struct GameEditorView: View {
 
     private func isDone(_ item: EditorPage) -> Bool {
         switch item {
-        case .find: return linkedApp != nil || !wikidataID.isEmpty || !bundleID.trimmed.isEmpty
         case .art: return coverData != nil
         case .trailer: return MediaStore.videoFileURL(named: localVideoName) != nil || !previewVideoURL.isEmpty
         case .details: return !name.trimmed.isEmpty && !platform.trimmed.isEmpty
@@ -220,9 +228,6 @@ struct GameEditorView: View {
     private var pageForm: some View {
         Form {
             switch currentPage {
-            case .find:
-                appStoreSection
-                findOnlineSection
             case .art:
                 coverSection
                 backdropSection
@@ -232,6 +237,8 @@ struct GameEditorView: View {
             case .details:
                 gameSection
                 detailsSection
+                findOnlineSection
+                appStoreSection
                 if game != nil {
                     Section {
                         Button("Delete game", role: .destructive) { confirmDelete = true }
@@ -496,6 +503,48 @@ struct GameEditorView: View {
         Section("Game") {
             TextField("Name", text: $name)
                 .textInputAutocapitalization(.words)
+                .font(.title3.weight(.semibold))
+            if showsSuggestions {
+                if isSuggesting && suggestions.isEmpty {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Looking for matches…").foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
+                }
+                ForEach(suggestions.prefix(5)) { candidate in
+                    Button {
+                        pick(candidate)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: pickedID == candidate.id ? "checkmark.circle.fill" : "sparkle.magnifyingglass")
+                                .foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(candidate.title).foregroundStyle(.primary)
+                                if !candidate.summary.isEmpty {
+                                    Text(candidate.summary)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            Text("Fill in").font(.caption.weight(.semibold)).foregroundStyle(.tint)
+                        }
+                    }
+                }
+            }
+            if isLoadingInfo {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Filling in details…").foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+            } else if let infoMessage, !showsSuggestions {
+                Label(infoMessage, systemImage: "checkmark.seal.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             HStack {
                 TextField("Platform", text: $platform)
                     .textInputAutocapitalization(.words)
@@ -615,6 +664,35 @@ struct GameEditorView: View {
         }
     }
 
+    private var showsSuggestions: Bool {
+        name.trimmed.count >= 3 && name.trimmed != pickedName.trimmed && (isSuggesting || !suggestions.isEmpty)
+    }
+
+    /// Live matches while typing the name (waits until you pause typing).
+    private func suggest(for text: String) async {
+        let query = text.trimmed
+        guard query.count >= 3, query != pickedName.trimmed else {
+            suggestions = []
+            isSuggesting = false
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(700))
+        guard !Task.isCancelled else { return }
+        isSuggesting = true
+        let found = (try? await GameInfoService.search(query)) ?? []
+        guard !Task.isCancelled else { return }
+        suggestions = found
+        isSuggesting = false
+    }
+
+    private func pick(_ candidate: GameInfoCandidate) {
+        pickedID = candidate.id
+        name = candidate.title
+        pickedName = candidate.title
+        suggestions = []
+        loadInfo(candidate)
+    }
+
     private func loadInfo(_ candidate: GameInfoCandidate) {
         isLoadingInfo = true
         infoMessage = nil
@@ -722,7 +800,12 @@ struct GameEditorView: View {
         Section {
             HStack {
                 Spacer()
-                imagePreview(coverData, width: 120, height: 160, placeholder: "photo.badge.plus")
+                imageMenu(hasImage: coverData != nil,
+                          photos: { showCoverPhotos = true },
+                          files: { importTarget = .cover },
+                          remove: { coverData = nil }) {
+                    imagePreview(coverData, width: 120, height: 160, placeholder: "photo.badge.plus")
+                }
                 Spacer()
             }
             .listRowBackground(Color.clear)
@@ -746,7 +829,12 @@ struct GameEditorView: View {
         Section {
             HStack {
                 Spacer()
-                imagePreview(backdropData, width: 240, height: 135, placeholder: "photo.on.rectangle.angled")
+                imageMenu(hasImage: backdropData != nil,
+                          photos: { showBackdropPhotos = true },
+                          files: { importTarget = .backdrop },
+                          remove: { backdropData = nil }) {
+                    imagePreview(backdropData, width: 240, height: 135, placeholder: "photo.on.rectangle.angled")
+                }
                 Spacer()
             }
             .listRowBackground(Color.clear)
@@ -766,6 +854,32 @@ struct GameEditorView: View {
         } footer: {
             Text("Shown when there is no video, and by the Game screenshot background. A landscape screenshot looks best.")
         }
+    }
+
+    /// Tap an artwork image to replace or remove it right there.
+    private func imageMenu<Content: View>(hasImage: Bool,
+                                          photos: @escaping () -> Void,
+                                          files: @escaping () -> Void,
+                                          remove: @escaping () -> Void,
+                                          @ViewBuilder label: () -> Content) -> some View {
+        Menu {
+            Button(action: photos) { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
+            Button(action: files) { Label("Choose from Files", systemImage: "folder") }
+            if hasImage {
+                Button(role: .destructive, action: remove) { Label("Remove", systemImage: "trash") }
+            }
+        } label: {
+            label()
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: hasImage ? "pencil.circle.fill" : "plus.circle.fill")
+                        .font(.title2)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.6))
+                        .padding(6)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hasImage ? "Change image" : "Add image")
     }
 
     private func imagePreview(_ data: Data?, width: CGFloat, height: CGFloat, placeholder: String) -> some View {
