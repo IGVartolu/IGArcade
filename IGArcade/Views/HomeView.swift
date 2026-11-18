@@ -5,12 +5,15 @@ enum ActiveSheet: Identifiable {
     case add
     case edit(Game)
     case settings
+    /// Folder editor: an existing folder, or a new one (optionally with a game already in it).
+    case folder(GameFolder?, Game?)
 
     var id: String {
         switch self {
         case .add: return "add"
         case .edit(let game): return "edit-\(game.uuid.uuidString)"
         case .settings: return "settings"
+        case .folder(let folder, _): return "folder-\(folder?.id ?? "new")"
         }
     }
 }
@@ -23,6 +26,8 @@ struct HomeView: View {
     @EnvironmentObject private var controller: ControllerManager
 
     @Query(sort: Game.librarySort) private var allGames: [Game]
+    @Query(sort: [SortDescriptor(\GameFolder.sortOrder), SortDescriptor(\GameFolder.createdAt)]) private var folders: [GameFolder]
+    @Query private var logos: [PlatformLogo]
 
     @AppStorage(AppSettings.layoutMode) private var layoutRaw = LayoutMode.carousel.rawValue
     @AppStorage(AppSettings.showControllerHints) private var showHints = true
@@ -45,6 +50,7 @@ struct HomeView: View {
     }
 
     @State private var tab: HomeTab = .all
+    @State private var filter: LibraryFilter = .all
     @State private var sheet: ActiveSheet?
     @State private var detailGame: Game?
     @State private var trailerGame: Game?
@@ -61,6 +67,40 @@ struct HomeView: View {
 
     private var gameOfTheDay: Game? {
         gameOfTheDayEnabled ? Game.gameOfTheDay(from: allGames) : nil
+    }
+
+    /// Games after the folder/platform filter (before the All/Recent/... tab).
+    private var filteredGames: [Game] {
+        switch filter {
+        case .all:
+            return allGames
+        case .folder(let id):
+            return allGames.filter { $0.folderIDs.contains(id) }
+        case .platform(let name):
+            return allGames.filter { Platforms.key($0.platform) == Platforms.key(name) }
+        }
+    }
+
+    /// Platforms used in the library, most games first.
+    private var platforms: [String] {
+        var counts: [String: (name: String, count: Int)] = [:]
+        for game in allGames {
+            let name = game.platform.trimmed
+            guard !name.isEmpty else { continue }
+            let key = Platforms.key(name)
+            counts[key] = (counts[key]?.name ?? name, (counts[key]?.count ?? 0) + 1)
+        }
+        return counts.values.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }.map(\.name)
+    }
+
+    private var logoImages: [String: UIImage] {
+        var result: [String: UIImage] = [:]
+        for logo in logos {
+            if let image = MediaStore.image(data: logo.imageData, key: "logo-\(logo.key)", maxPixel: 128) {
+                result[logo.key] = image
+            }
+        }
+        return result
     }
 
     /// The hero layout has its own shelves, and the library has its own sidebar on wide screens.
@@ -83,6 +123,13 @@ struct HomeView: View {
 
             VStack(spacing: 0) {
                 topBar
+                if !allGames.isEmpty {
+                    FilterBar(folders: folders, platforms: platforms, filter: $filter,
+                              onNewFolder: { sheet = .folder(nil, nil) },
+                              onEditFolder: { sheet = .folder($0, nil) },
+                              onDeleteFolder: deleteFolder)
+                        .padding(.top, 8)
+                }
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .id(layout)
@@ -102,16 +149,22 @@ struct HomeView: View {
             .animation(.easeInOut(duration: 0.25), value: layout)
         }
         .environment(\.gameOfTheDayID, gameOfTheDay?.uuid)
+        .environment(\.platformLogos, logoImages)
         .sheet(item: $sheet) { item in
-            switch item {
-            case .add:
-                GameEditorView(game: nil)
-            case .edit(let game):
-                GameEditorView(game: game)
-            case .settings:
-                SettingsView()
-                    .environmentObject(controller)
+            Group {
+                switch item {
+                case .add:
+                    GameEditorView(game: nil)
+                case .edit(let game):
+                    GameEditorView(game: game)
+                case .settings:
+                    SettingsView()
+                        .environmentObject(controller)
+                case .folder(let folder, let game):
+                    FolderEditorView(folder: folder, preselected: game, onDelete: deleteFolder)
+                }
             }
+            .environment(\.platformLogos, logoImages)
         }
         .fullScreenCover(item: $detailGame, onDismiss: {
             // The detail screen's trailer stops when it closes.
@@ -120,7 +173,7 @@ struct HomeView: View {
         }) { game in
             GameDetailView(game: game, actions: actions)
                 .environmentObject(controller)
-                .environment(\.gameOfTheDayID, gameOfTheDay?.uuid)
+                .environment(\.platformLogos, logoImages)
         }
         .onReceive(controller.events) { handle($0) }
         .onChange(of: focusedGame?.uuid) { AmbientAudio.shared.click() }
@@ -142,8 +195,32 @@ struct HomeView: View {
                 try? context.save()
             },
             trailer: { trailerGame = $0 },
-            move: move
+            move: move,
+            folders: folders,
+            toggleFolder: { game, folder in
+                if game.folderIDs.contains(folder.id) {
+                    game.folderIDs.removeAll { $0 == folder.id }
+                } else {
+                    game.folderIDs.append(folder.id)
+                }
+                try? context.save()
+            },
+            newFolder: { game in
+                detailGame = nil
+                sheet = .folder(nil, game)
+            }
         )
+    }
+
+    /// Removes the folder; its games stay in the library.
+    private func deleteFolder(_ folder: GameFolder) {
+        let id = folder.id
+        for game in allGames where game.folderIDs.contains(id) {
+            game.folderIDs.removeAll { $0 == id }
+        }
+        if filter == .folder(id) { filter = .all }
+        context.delete(folder)
+        try? context.save()
     }
 
     /// Drops the dragged game on the target's spot in All Games and saves the new order.
@@ -165,10 +242,13 @@ struct HomeView: View {
     @ViewBuilder
     private var content: some View {
         let active = sheet == nil && detailGame == nil && trailerGame == nil
-        let tabGames = tab.filter(allGames)
+        let shown = filteredGames
+        let tabGames = tab.filter(shown)
 
         if allGames.isEmpty {
             EmptyStateView(tab: .all) { sheet = .add }
+        } else if shown.isEmpty {
+            filterEmpty
         } else {
             switch layout {
             case .carousel:
@@ -180,10 +260,10 @@ struct HomeView: View {
                                  canReorder: tab == .all)
                 }
             case .library:
-                LibraryView(allGames: allGames, tab: $tab, showSidebar: sizeClass != .compact,
+                LibraryView(allGames: shown, tab: $tab, showSidebar: sizeClass != .compact,
                             focused: $focusedGame, isActive: active, actions: actions)
             case .hero:
-                HeroView(allGames: allGames, focused: $focusedGame, isActive: active, actions: actions)
+                HeroView(allGames: shown, focused: $focusedGame, isActive: active, actions: actions)
             case .split:
                 if tabGames.isEmpty {
                     EmptyStateView(tab: tab) { sheet = .add }
@@ -192,6 +272,25 @@ struct HomeView: View {
                                   canReorder: tab == .all)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var filterEmpty: some View {
+        switch filter {
+        case .folder(let id):
+            let folder = folders.first { $0.id == id }
+            FilterEmptyView(title: "\(folder?.name ?? "This folder") is empty",
+                            message: "Add games to this folder, or use Folders in a game's menu.",
+                            actionTitle: "Add games") {
+                sheet = .folder(folder, nil)
+            }
+        case .platform(let name):
+            FilterEmptyView(title: "No \(name) games",
+                            message: "Set a game's platform in Edit to show it here.",
+                            actionTitle: nil) {}
+        case .all:
+            EmptyView()
         }
     }
 

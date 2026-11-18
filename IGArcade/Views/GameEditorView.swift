@@ -8,6 +8,7 @@ struct GameEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
+    @Query(sort: [SortDescriptor(\GameFolder.sortOrder), SortDescriptor(\GameFolder.createdAt)]) private var folders: [GameFolder]
 
     let game: Game?
     let onDeleted: (() -> Void)?
@@ -15,6 +16,7 @@ struct GameEditorView: View {
     @State private var name: String
     @State private var platform: String
     @State private var isFavorite: Bool
+    @State private var folderIDs: Set<String>
     @State private var bundleID: String
     @State private var urlScheme: String
     @State private var shortcutName: String
@@ -59,8 +61,7 @@ struct GameEditorView: View {
         }
     }
 
-    private let platformSuggestions = ["iOS", "Cloud", "Nintendo DS", "Nintendo 3DS", "Game Boy Advance", "Nintendo Switch",
-                                       "Nintendo 64", "SNES", "PlayStation", "PSP", "PlayStation 2", "Xbox", "PC", "Web"]
+    private let platformSuggestions = Platforms.suggestions
 
     init(game: Game?, onDeleted: (() -> Void)? = nil) {
         self.game = game
@@ -68,6 +69,7 @@ struct GameEditorView: View {
         _name = State(initialValue: game?.name ?? "")
         _platform = State(initialValue: game?.platform ?? "")
         _isFavorite = State(initialValue: game?.isFavorite ?? false)
+        _folderIDs = State(initialValue: Set(game?.folderIDs ?? []))
         _bundleID = State(initialValue: game?.bundleID ?? "")
         _urlScheme = State(initialValue: game?.urlScheme ?? "")
         _shortcutName = State(initialValue: game?.shortcutName ?? "")
@@ -283,6 +285,17 @@ struct GameEditorView: View {
             }
             Toggle(isOn: $isFavorite) {
                 Label("Favourite", systemImage: "heart")
+            }
+            if !folders.isEmpty {
+                ForEach(folders) { folder in
+                    Toggle(isOn: Binding(
+                        get: { folderIDs.contains(folder.id) },
+                        set: { on in if on { folderIDs.insert(folder.id) } else { folderIDs.remove(folder.id) } }
+                    )) {
+                        Label(folder.name, systemImage: folder.icon)
+                            .foregroundStyle(folder.color)
+                    }
+                }
             }
         }
     }
@@ -731,6 +744,8 @@ struct GameEditorView: View {
         target.name = name.trimmed
         target.platform = platform.trimmed
         target.isFavorite = isFavorite
+        let validFolders = Set(folders.map(\.id))
+        target.folderIDs = target.folderIDs.filter { !validFolders.contains($0) } + folders.map(\.id).filter { folderIDs.contains($0) }
         target.bundleID = bundleID.trimmed
         target.urlScheme = urlScheme.trimmed
         target.shortcutName = shortcutName.trimmed

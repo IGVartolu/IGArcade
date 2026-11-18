@@ -39,6 +39,8 @@ struct ArcadeBackground: View {
     var effects: Bool = false
     var intensity: Double = 1
     var previewToken: Int = 0
+    /// false plays the video once (trailer on the detail screen).
+    var loopVideo: Bool = true
 
     var body: some View {
         let colors = GamePalette.colors(for: game)
@@ -62,7 +64,7 @@ struct ArcadeBackground: View {
             }
 
             if previews, let game {
-                VideoPreviewLayer(game: game, token: previewToken)
+                VideoPreviewLayer(game: game, token: previewToken, loop: loopVideo)
             }
 
             if effects && intensity > 0 {

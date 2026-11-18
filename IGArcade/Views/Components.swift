@@ -110,6 +110,11 @@ struct GameActions {
     let trailer: (Game) -> Void
     /// Moves a dragged game (by ID) onto another game's position in All Games.
     let move: (String, Game) -> Void
+    /// Your folders, for the "Folders" menu on each game.
+    let folders: [GameFolder]
+    let toggleFolder: (Game, GameFolder) -> Void
+    /// Opens the folder editor for a new folder, with this game already in it.
+    let newFolder: (Game?) -> Void
 }
 
 extension View {
@@ -160,6 +165,23 @@ extension View {
             Button("Details", systemImage: "info.circle") { actions.details(game) }
             Button(game.isFavorite ? "Remove from Favourites" : "Add to Favourites",
                    systemImage: game.isFavorite ? "heart.slash" : "heart") { actions.toggleFavorite(game) }
+            Menu {
+                ForEach(actions.folders) { folder in
+                    Button {
+                        actions.toggleFolder(game, folder)
+                    } label: {
+                        if game.folderIDs.contains(folder.id) {
+                            Label(folder.name, systemImage: "checkmark")
+                        } else {
+                            Label(folder.name, systemImage: folder.icon)
+                        }
+                    }
+                }
+                Divider()
+                Button("New folder…", systemImage: "folder.badge.plus") { actions.newFolder(game) }
+            } label: {
+                Label("Folders", systemImage: "folder")
+            }
             Button("Edit", systemImage: "pencil") { actions.edit(game) }
             Button("Delete", systemImage: "trash", role: .destructive) { actions.delete(game) }
         }
@@ -189,19 +211,14 @@ struct CoverTile: View {
     let isSelected: Bool
     var cornerRadius: CGFloat = 22
 
-    @Environment(\.gameOfTheDayID) private var gameOfTheDayID
+    @AppStorage(AppSettings.platformBadges) private var showPlatformBadge = true
 
     var body: some View {
         tile
             .overlay(alignment: .topLeading) {
-                if gameOfTheDayID == game.uuid {
-                    Image(systemName: "sparkles")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(6)
-                        .background(Theme.accentGradient, in: Circle())
+                if showPlatformBadge {
+                    PlatformBadge(platform: game.platform)
                         .padding(8)
-                        .accessibilityLabel("Game of the Day")
                 }
             }
             .overlay(alignment: .topTrailing) {

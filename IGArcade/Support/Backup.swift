@@ -28,6 +28,15 @@ struct BackupFile: Codable {
         var ageRating: String?
         var previewVideoURL: String?
         var sortOrder: Int?
+        var folderIDs: [String]?
+    }
+
+    struct FolderRecord: Codable {
+        var uuid: UUID
+        var name: String
+        var icon: String
+        var colorHex: String
+        var sortOrder: Int
     }
 
     var app = "IG Arcade"
@@ -35,12 +44,14 @@ struct BackupFile: Codable {
     var exportedAt: Date
     var settings: [String: String]
     var games: [GameRecord]
+    var folders: [FolderRecord]? = nil
+    var platformLogos: [String: Data]? = nil
 }
 
 enum BackupService {
     static let settingKeys = AppSettings.backupKeys
 
-    static func export(games: [Game]) throws -> Data {
+    static func export(games: [Game], folders: [GameFolder] = [], logos: [PlatformLogo] = []) throws -> Data {
         let defaults = UserDefaults.standard
         var settings: [String: String] = [:]
         for key in settingKeys {
@@ -57,9 +68,13 @@ enum BackupService {
                                   screenshotURLs: game.screenshotURLs, developer: game.developer, genre: game.genre,
                                   appDescription: game.appDescription, rating: game.rating, ratingCount: game.ratingCount,
                                   ageRating: game.ageRating, previewVideoURL: game.previewVideoURL,
-                                  sortOrder: game.sortOrder)
+                                  sortOrder: game.sortOrder, folderIDs: game.folderIDs)
         }
-        let file = BackupFile(exportedAt: .now, settings: settings, games: records)
+        var file = BackupFile(exportedAt: .now, settings: settings, games: records)
+        file.folders = folders.map { BackupFile.FolderRecord(uuid: $0.uuid, name: $0.name, icon: $0.icon, colorHex: $0.colorHex, sortOrder: $0.sortOrder) }
+        var logoData: [String: Data] = [:]
+        for logo in logos { if let data = logo.imageData { logoData[logo.key] = data } }
+        file.platformLogos = logoData
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -114,6 +129,7 @@ enum BackupService {
             game.ageRating = record.ageRating ?? game.ageRating
             game.previewVideoURL = record.previewVideoURL ?? game.previewVideoURL
             game.sortOrder = record.sortOrder ?? game.sortOrder
+            game.folderIDs = record.folderIDs ?? game.folderIDs
         }
         try? context.save()
 
@@ -125,7 +141,34 @@ enum BackupService {
             default: defaults.set(value, forKey: key)
             }
         }
+        restoreExtras(backup, context: context)
         GamePalette.invalidateAll()
+    }
+
+    /// Folders and platform logos from a backup (added or updated, never deleted).
+    private static func restoreExtras(_ backup: BackupFile, context: ModelContext) {
+        let existingFolders = (try? context.fetch(FetchDescriptor<GameFolder>())) ?? []
+        for record in backup.folders ?? [] {
+            let folder = existingFolders.first { $0.uuid == record.uuid } ?? {
+                let created = GameFolder(name: record.name)
+                created.uuid = record.uuid
+                context.insert(created)
+                return created
+            }()
+            folder.name = record.name
+            folder.icon = record.icon
+            folder.colorHex = record.colorHex
+            folder.sortOrder = record.sortOrder
+        }
+        let existingLogos = (try? context.fetch(FetchDescriptor<PlatformLogo>())) ?? []
+        for (key, data) in backup.platformLogos ?? [:] {
+            if let logo = existingLogos.first(where: { $0.key == key }) {
+                logo.imageData = data
+            } else {
+                context.insert(PlatformLogo(key: key, imageData: data))
+            }
+        }
+        try? context.save()
     }
 
     static var defaultFilename: String {

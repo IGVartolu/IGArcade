@@ -55,6 +55,6 @@ struct IGArcadeApp: App {
                 MediaStore.purgeMemory()
             }
         }
-        .modelContainer(for: Game.self)
+        .modelContainer(for: [Game.self, GameFolder.self, PlatformLogo.self])
     }
 }

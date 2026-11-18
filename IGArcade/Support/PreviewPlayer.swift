@@ -32,7 +32,12 @@ final class PreviewPlayer: ObservableObject {
         player.volume = 1
     }
 
-    func play(_ url: URL, for gameID: UUID) {
+    /// Set when a video started with `loop: false` reaches its end.
+    @Published private(set) var finishedGameID: UUID?
+    private var endObserver: NSObjectProtocol?
+
+    /// Plays a game's video. Previews loop; trailers (`loop: false`) play once and report the end.
+    func play(_ url: URL, for gameID: UUID, loop: Bool = true) {
         if currentGameID == gameID, currentURL == url {
             if !isSuspended { player.play() }
             return
@@ -49,7 +54,16 @@ final class PreviewPlayer: ObservableObject {
         item.preferredForwardBufferDuration = url.isFileURL ? 0 : 2
         player.automaticallyWaitsToMinimizeStalling = !url.isFileURL
         player.volume = soundEnabled ? 0 : 1
-        looper = AVPlayerLooper(player: player, templateItem: item)
+        if loop {
+            looper = AVPlayerLooper(player: player, templateItem: item)
+        } else {
+            player.insert(item, after: nil)
+            endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
+                                                                 object: item, queue: .main) { [weak self] _ in
+                guard let self, self.currentGameID == gameID else { return }
+                self.finishedGameID = gameID
+            }
+        }
 
         statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             guard player.timeControlStatus == .playing else { return }
@@ -86,6 +100,9 @@ final class PreviewPlayer: ObservableObject {
     func stop() {
         fadeTimer?.invalidate()
         fadeTimer = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
+        if finishedGameID != nil { finishedGameID = nil }
         statusObservation?.invalidate()
         statusObservation = nil
         looper?.disableLooping()
@@ -157,6 +174,8 @@ struct VideoPreviewLayer: View {
     var token: Int = 0
     /// Dark fade for text on top; off when the caller draws its own.
     var showsGradient: Bool = true
+    /// false plays the video once (trailer on the detail screen).
+    var loop: Bool = true
 
     @ObservedObject private var preview = PreviewPlayer.shared
     @State private var poster: UIImage?
@@ -197,7 +216,7 @@ struct VideoPreviewLayer: View {
                 try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled else { return }
             }
-            player.play(url, for: game.uuid)
+            player.play(url, for: game.uuid, loop: loop)
             if url.isFileURL {
                 let frame = await MediaStore.posterFrame(for: url)
                 if !Task.isCancelled { poster = frame }

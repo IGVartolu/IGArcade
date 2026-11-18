@@ -22,6 +22,8 @@ final class Game {
     var isFavorite: Bool = false
     /// Position in All Games; set by dragging. New games go to the end.
     var sortOrder: Int = 0
+    /// IDs of the folders this game is in.
+    var folderIDs: [String] = []
     /// Free text, e.g. "iOS", "Nintendo DS", "Cloud".
     var platform: String = ""
 

@@ -34,9 +34,13 @@ struct FullscreenVideoView: View {
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(showControls ? .automatic : .hidden)
         .task {
-            if let url = game.videoURL { PreviewPlayer.shared.play(url, for: game.uuid) }
+            if let url = game.videoURL { PreviewPlayer.shared.play(url, for: game.uuid, loop: false) }
             try? await Task.sleep(for: .seconds(3))
             withAnimation(.easeInOut(duration: 0.4)) { showControls = false }
+        }
+        // The trailer plays once, then closes.
+        .onReceive(PreviewPlayer.shared.$finishedGameID) { finished in
+            if finished == game.uuid { close() }
         }
         .onReceive(controller.events) { input in
             switch input {

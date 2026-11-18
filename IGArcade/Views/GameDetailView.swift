@@ -9,7 +9,6 @@ struct GameDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.gameOfTheDayID) private var gameOfTheDayID
     @EnvironmentObject private var controller: ControllerManager
 
     /// The banner shows the background image until you tap Trailer.
@@ -76,6 +75,11 @@ struct GameDetailView: View {
         .onChange(of: playingTrailer) { _, playing in
             if !playing { PreviewPlayer.shared.stop() }
         }
+        // When the trailer finishes, go back to the banner.
+        .onReceive(PreviewPlayer.shared.$finishedGameID) { finished in
+            guard finished == game.uuid, playingTrailer else { return }
+            withAnimation(.easeInOut(duration: 0.5)) { playingTrailer = false }
+        }
         .task {
             guard autoMedia, !game.bundleID.trimmed.isEmpty else { return }
             isRefreshing = true
@@ -93,7 +97,8 @@ struct GameDetailView: View {
         return ZStack(alignment: .bottomLeading) {
             ArcadeBackground(game: game, style: .screenshot,
                              previews: playingTrailer,
-                             effects: false, intensity: intensity)
+                             effects: false, intensity: intensity,
+                             loopVideo: false)
             LinearGradient(colors: [.clear, Theme.backgroundBottom], startPoint: .center, endPoint: .bottom)
                 .allowsHitTesting(false)
 
@@ -160,16 +165,8 @@ struct GameDetailView: View {
 
     @ViewBuilder
     private var badges: some View {
-        let isToday = gameOfTheDayID == game.uuid
-        if isToday || game.isFavorite || isRefreshing {
+        if game.isFavorite || isRefreshing {
             HStack(spacing: 8) {
-                if isToday {
-                    Label("Game of the Day", systemImage: "sparkles")
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Theme.accentGradient, in: Capsule())
-                }
                 if game.isFavorite {
                     Label("Favourite", systemImage: "heart.fill")
                         .font(.caption.weight(.bold))
@@ -272,19 +269,6 @@ struct GameDetailView: View {
                         Label("Add description", systemImage: "square.and.pencil")
                     }
                     .buttonStyle(.glass)
-                    if !game.bundleID.trimmed.isEmpty {
-                        Button {
-                            Task {
-                                isRefreshing = true
-                                await MediaFetcher.refresh(game, force: true)
-                                isRefreshing = false
-                            }
-                        } label: {
-                            Label("Look up on App Store", systemImage: "arrow.down.circle")
-                        }
-                        .buttonStyle(.glass)
-                        .disabled(isRefreshing)
-                    }
                 }
             }
         }

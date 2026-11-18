@@ -8,6 +8,8 @@ struct SettingsView: View {
     @EnvironmentObject private var controller: ControllerManager
 
     @Query(sort: Game.librarySort) private var games: [Game]
+    @Query(sort: [SortDescriptor(\GameFolder.sortOrder), SortDescriptor(\GameFolder.createdAt)]) private var folders: [GameFolder]
+    @Query private var logos: [PlatformLogo]
 
     @AppStorage(AppSettings.layoutMode) private var layoutRaw = LayoutMode.carousel.rawValue
     @AppStorage(AppSettings.backgroundStyle) private var backgroundRaw = BackgroundStyle.screenshot.rawValue
@@ -22,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
     @AppStorage(AppSettings.bootAnimation) private var bootAnimation = true
     @AppStorage(AppSettings.previewSound) private var previewSound = true
+    @AppStorage(AppSettings.platformBadges) private var platformBadges = true
     @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
 
     @State private var exportDocument: BackupDocument?
@@ -71,6 +74,7 @@ struct SettingsView: View {
 
                 previewsSection
                 homeSection
+                librarySection
                 mediaSection
 
                 Section {
@@ -206,6 +210,43 @@ struct SettingsView: View {
         } footer: {
             Text("Selecting a game shows its background image; tap Trailer to watch the video. Turn on Play trailers automatically to have the trailer start as soon as you select a game. With Preview sound on, videos play with sound, also in silent mode; turn it off for silent previews. Ambient effects add drifting light particles; ambient sounds add a soft background tone and navigation clicks, following the silent switch. In Low Power Mode previews pause and animation is reduced.")
         }
+    }
+
+    private var platformNames: [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for game in games {
+            let name = game.platform.trimmed
+            if !name.isEmpty, seen.insert(Platforms.key(name)).inserted { result.append(name) }
+        }
+        return result.sorted()
+    }
+
+    private var librarySection: some View {
+        Section {
+            Toggle("Platform badges on covers", isOn: $platformBadges)
+            NavigationLink {
+                PlatformLogosView(platforms: platformNames)
+                    .environment(\.platformLogos, logoImages)
+            } label: {
+                LabeledContent("Platform logos", value: logos.isEmpty ? "Built-in" : "\(logos.count) custom")
+            }
+            LabeledContent("Folders", value: "\(folders.count)")
+        } header: {
+            Text("Library")
+        } footer: {
+            Text("Make and edit folders with the + Folder chip on the home screen, or from a game's menu. Hold a folder chip to edit or delete it.")
+        }
+    }
+
+    private var logoImages: [String: UIImage] {
+        var result: [String: UIImage] = [:]
+        for logo in logos {
+            if let image = MediaStore.image(data: logo.imageData, key: "logo-\(logo.key)", maxPixel: 128) {
+                result[logo.key] = image
+            }
+        }
+        return result
     }
 
     private var homeSection: some View {
@@ -374,7 +415,7 @@ struct SettingsView: View {
 
     private func exportBackup() {
         do {
-            exportDocument = BackupDocument(data: try BackupService.export(games: games))
+            exportDocument = BackupDocument(data: try BackupService.export(games: games, folders: folders, logos: logos))
             showExporter = true
         } catch {
             message = "Couldn't create the backup. \(error.localizedDescription)"
