@@ -72,6 +72,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.sourceSteam) private var sourceSteam = true
     @AppStorage(AppSettings.sourceRetro) private var sourceRetro = true
     @AppStorage(AppSettings.sourceAppStore) private var sourceAppStore = false
+    @AppStorage(AppSettings.sourceNintendo) private var sourceNintendo = true
 
     @State private var page: SettingsPage? = .appearance
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -397,6 +398,8 @@ struct SettingsView: View {
                              isOn: $sourceWikipedia)
                 sourceToggle("Steam", detail: "Sharp cover, 4K background, screenshots and trailer, for games that are also sold on PC.",
                              isOn: $sourceSteam)
+                sourceToggle("Nintendo eShop (Switch & Switch 2)", detail: "Official artwork, description, release date, publisher, genre and PEGI rating for Nintendo Switch and Switch 2 games.",
+                             isOn: $sourceNintendo)
                 sourceToggle("Retro covers (Libretro)", detail: "Box art and in-game shots for NES to PS2 games. Set the game's platform for this to work.",
                              isOn: $sourceRetro)
                 sourceToggle("App Store", detail: "Screenshots and preview video for games linked to an App Store app ID. Off by default.",

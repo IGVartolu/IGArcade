@@ -112,6 +112,7 @@ enum MediaFetcher {
         let useWikipedia = source(AppSettings.sourceWikipedia, default: true)
         let useSteam = source(AppSettings.sourceSteam, default: true)
         let useRetro = source(AppSettings.sourceRetro, default: true)
+        let useNintendo = source(AppSettings.sourceNintendo, default: true)
 
         if useAppStore, !bundle.isEmpty, let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
             game.apply(app, overwrite: false)
@@ -167,6 +168,24 @@ enum MediaFetcher {
             }
             if game.backdropData == nil, let data = await AppStoreSearch.download(steam.backgroundURL) {
                 game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
+            }
+        }
+        // Nintendo eShop: info and official artwork for Switch and Switch 2 games.
+        let platformKey = Platforms.key(game.platform)
+        if useNintendo, platformKey.isEmpty || platformKey.contains("switch"),
+           let eshop = await NintendoSource.lookup(name: game.name, platform: game.platform) {
+            if game.platform.trimmed.isEmpty { game.platform = eshop.system }
+            if game.releaseDate == nil { game.releaseDate = eshop.releaseDate }
+            if game.publisher.trimmed.isEmpty, let value = eshop.publisher { game.publisher = value }
+            if game.genre.trimmed.isEmpty, !eshop.genres.isEmpty { game.genre = eshop.genres.prefix(2).joined(separator: ", ") }
+            if game.appDescription.trimmed.isEmpty, let text = eshop.description { game.appDescription = text }
+            if game.ageRating.trimmed.isEmpty, let value = eshop.ageRating { game.ageRating = value }
+            if game.backdropData == nil, let data = await AppStoreSearch.download(eshop.wideImageURL) {
+                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
+            }
+            if game.coverData == nil, let data = await AppStoreSearch.download(eshop.squareImageURL) {
+                game.coverData = ImageProcessor.coverData(from: data)
+                GamePalette.invalidate(game)
             }
         }
         // Retro covers (Libretro) for NES to PS2 games, when cover or background is still missing.

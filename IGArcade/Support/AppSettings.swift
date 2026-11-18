@@ -31,12 +31,13 @@ enum AppSettings {
     static let sourceSteam = "sourceSteam"
     static let sourceRetro = "sourceRetro"
     static let sourceAppStore = "sourceAppStore"
+    static let sourceNintendo = "sourceNintendo"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
         videoPosition, platformBadges, navigationSounds, startupSound, detailLayout, navSoundStyle, launchSoundStyle, startupSoundStyle,
-        ambientToneStyle, effectStyle, previewVolume, sourceWikipedia, sourceSteam, sourceRetro, sourceAppStore,
+        ambientToneStyle, effectStyle, previewVolume, sourceWikipedia, sourceSteam, sourceRetro, sourceAppStore, sourceNintendo,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.

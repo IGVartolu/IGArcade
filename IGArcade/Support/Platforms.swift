@@ -8,7 +8,7 @@ enum Platforms {
         "iOS", "Cloud",
         "Xbox 360", "Xbox One", "Xbox Series X|S", "Xbox",
         "PlayStation", "PlayStation 2", "PlayStation 3", "PSP", "PS Vita",
-        "Nintendo Switch", "Nintendo 3DS", "Nintendo DS", "Wii", "Wii U", "GameCube", "Nintendo 64",
+        "Nintendo Switch 2", "Nintendo Switch", "Nintendo 3DS", "Nintendo DS", "Wii", "Wii U", "GameCube", "Nintendo 64",
         "SNES", "NES", "Game Boy", "Game Boy Color", "Game Boy Advance",
         "Sega Genesis", "Dreamcast", "PC", "Web",
     ]
@@ -57,6 +57,7 @@ enum Platforms {
         case "psp": return make(0.58, 0.5, 0.45, "rectangle.landscape.rotate", "PSP")
         case "ps vita": return make(0.55, 0.7, 0.55, "rectangle.landscape.rotate", "Vita")
         // Nintendo family: reds, each console a different icon
+        case "nintendo switch 2", "switch 2": return make(0.97, 0.9, 0.55, "switch.2", "Switch 2")
         case "nintendo switch", "switch": return make(0.99, 0.85, 0.75, "switch.2", "Switch")
         case "nintendo 3ds", "3ds": return make(0.0, 0.75, 0.6, "rectangle.split.1x2.fill", "3DS")
         case "nintendo ds", "ds": return make(0.0, 0.25, 0.6, "rectangle.split.1x2", "DS")
