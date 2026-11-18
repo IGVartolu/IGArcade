@@ -99,18 +99,18 @@ struct GameEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                appStoreSection
-                gameSection
-                detailsSection
-                coverSection
-                screenshotsSection
-                backdropSection
-                videoSection
-                launchSection
-                if game != nil {
-                    Section {
-                        Button("Delete game", role: .destructive) { confirmDelete = true }
+            GeometryReader { geo in
+                if geo.size.width > 620 {
+                    HStack(spacing: 0) {
+                        sidebar
+                            .frame(width: min(300, geo.size.width * 0.36))
+                        Divider()
+                        pageForm
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        compactPages
+                        pageForm
                     }
                 }
             }
@@ -153,6 +153,11 @@ struct GameEditorView: View {
                 Text("The shortcut in the Shortcuts app is not deleted.")
             }
             .onDisappear(perform: cleanUpUnsavedVideo)
+            .sheet(isPresented: $showInfoSearch) {
+                GameInfoSearchView(initialQuery: name.trimmed.isEmpty ? searchTerm : name.trimmed) { candidate in
+                    loadInfo(candidate)
+                }
+            }
             .sheet(isPresented: $showInstalledApps) {
                 InstalledAppsPicker { app in
                     bundleID = app.bundleID
@@ -161,6 +166,217 @@ struct GameEditorView: View {
                 }
             }
         }
+        .presentationSizing(.page)
+    }
+
+    // MARK: - Sidebar
+
+    private enum EditorPage: String, CaseIterable, Identifiable {
+        case find, art, trailer, details, opens, folders
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .find: return "Find game"
+            case .art: return "Artwork"
+            case .trailer: return "Trailer"
+            case .details: return "Details"
+            case .opens: return "How it opens"
+            case .folders: return "Folders"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .find: return "magnifyingglass"
+            case .art: return "photo.on.rectangle"
+            case .trailer: return "play.rectangle.fill"
+            case .details: return "text.alignleft"
+            case .opens: return "arrow.right.circle.fill"
+            case .folders: return "folder.fill"
+            }
+        }
+    }
+
+    @State private var page: EditorPage?
+
+    private var currentPage: EditorPage { page ?? (game == nil ? .find : .details) }
+
+    private var hasLaunchMethod: Bool {
+        !bundleID.trimmed.isEmpty || !urlScheme.trimmed.isEmpty || !shortcutName.trimmed.isEmpty
+    }
+
+    private func isDone(_ item: EditorPage) -> Bool {
+        switch item {
+        case .find: return linkedApp != nil || !wikidataID.isEmpty || !bundleID.trimmed.isEmpty
+        case .art: return coverData != nil
+        case .trailer: return MediaStore.videoFileURL(named: localVideoName) != nil || !previewVideoURL.isEmpty
+        case .details: return !name.trimmed.isEmpty && !platform.trimmed.isEmpty
+        case .opens: return hasLaunchMethod
+        case .folders: return !folderIDs.isEmpty
+        }
+    }
+
+    private var pageForm: some View {
+        Form {
+            switch currentPage {
+            case .find:
+                appStoreSection
+                findOnlineSection
+            case .art:
+                coverSection
+                backdropSection
+                screenshotsSection
+            case .trailer:
+                videoSection
+            case .details:
+                gameSection
+                detailsSection
+                if game != nil {
+                    Section {
+                        Button("Delete game", role: .destructive) { confirmDelete = true }
+                    }
+                }
+            case .opens:
+                launchSection
+            case .folders:
+                foldersSection
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                miniPreview
+                    .padding(.bottom, 10)
+                ForEach(EditorPage.allCases) { item in
+                    pageRow(item)
+                }
+                if !canSave {
+                    Text(name.trimmed.isEmpty
+                         ? "To save, give the game a name (Details) and a way to open it (How it opens)."
+                         : "To save, add a way to open the game under How it opens.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 10)
+                        .padding(.horizontal, 6)
+                }
+                if game != nil {
+                    Divider().padding(.vertical, 10)
+                    Button(role: .destructive) {
+                        confirmDelete = true
+                    } label: {
+                        Label("Delete game", systemImage: "trash")
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red)
+                }
+            }
+            .padding(16)
+        }
+        .background(Color.white.opacity(0.03))
+    }
+
+    private func pageRow(_ item: EditorPage) -> some View {
+        let selected = currentPage == item
+        return Button {
+            page = item
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: item.icon)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .frame(width: 32, height: 32)
+                    .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.1)),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(item.title)
+                    .font(.body.weight(.medium))
+                Spacer(minLength: 4)
+                if isDone(item) {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.tint)
+                } else if item == .opens || (item == .details && name.trimmed.isEmpty) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Needed to save")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(selected ? AnyShapeStyle(TintShapeStyle.tint.opacity(0.22)) : AnyShapeStyle(Color.clear),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Narrow window: the pages become a row of chips above the form.
+    private var compactPages: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(EditorPage.allCases) { item in
+                    let selected = currentPage == item
+                    Button {
+                        page = item
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: item.icon)
+                            Text(item.title)
+                            if isDone(item) { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+    }
+
+    /// Small live card at the top of the sidebar: cover, name and the key details.
+    private var miniPreview: some View {
+        let cover = MediaStore.image(data: coverData, key: "editor-cover", maxPixel: 300)
+        let meta = [platform.trimmed, releaseDate.map { $0.formatted(.dateTime.year()) } ?? "", genre.trimmed]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        return HStack(spacing: 12) {
+            Rectangle()
+                .fill(Theme.placeholder(for: name.trimmed))
+                .overlay {
+                    if let cover {
+                        Image(uiImage: cover).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "photo.badge.plus").foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .frame(width: 60, height: 80)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(alignment: .topLeading) {
+                    PlatformBadge(platform: platform).scaleEffect(0.8, anchor: .topLeading).padding(4)
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name.trimmed.isEmpty ? "New game" : name.trimmed)
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(meta.isEmpty ? "No details yet" : meta)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - App Store
@@ -295,17 +511,6 @@ struct GameEditorView: View {
             Toggle(isOn: $isFavorite) {
                 Label("Favourite", systemImage: "heart")
             }
-            if !folders.isEmpty {
-                ForEach(folders) { folder in
-                    Toggle(isOn: Binding(
-                        get: { folderIDs.contains(folder.id) },
-                        set: { on in if on { folderIDs.insert(folder.id) } else { folderIDs.remove(folder.id) } }
-                    )) {
-                        Label(folder.name, systemImage: folder.icon)
-                            .foregroundStyle(folder.color)
-                    }
-                }
-            }
         }
     }
 
@@ -313,22 +518,6 @@ struct GameEditorView: View {
 
     private var detailsSection: some View {
         Section {
-            Button {
-                showInfoSearch = true
-            } label: {
-                if isLoadingInfo {
-                    HStack {
-                        ProgressView()
-                        Text("Getting game info…")
-                    }
-                } else {
-                    Label("Find game info online", systemImage: "globe")
-                }
-            }
-            .disabled(isLoadingInfo)
-            if let infoMessage {
-                Text(infoMessage).font(.footnote).foregroundStyle(.secondary)
-            }
             TextField("Genre", text: $genre)
                 .textInputAutocapitalization(.words)
             TextField("Developer", text: $developer)
@@ -359,12 +548,70 @@ struct GameEditorView: View {
         } header: {
             Text("Details")
         } footer: {
-            Text("Find game info online fills in the release date, genre, developer, publisher, description and, if missing, the platform and artwork from Wikipedia. Only the game name is sent. You can change everything afterwards.")
+            Text("Shown on the game's detail screen. Find game fills these in from Wikipedia; you can change everything here.")
         }
-        .sheet(isPresented: $showInfoSearch) {
-            GameInfoSearchView(initialQuery: name.trimmed.isEmpty ? searchTerm : name.trimmed) { candidate in
-                loadInfo(candidate)
+    }
+
+    private var findOnlineSection: some View {
+        Section {
+            Button {
+                showInfoSearch = true
+            } label: {
+                if isLoadingInfo {
+                    HStack {
+                        ProgressView()
+                        Text("Getting game info…")
+                    }
+                } else {
+                    Label("Find game info online", systemImage: "globe")
+                }
             }
+            .disabled(isLoadingInfo)
+            if let infoMessage {
+                Text(infoMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+            Button {
+                importTarget = .ipa
+            } label: {
+                if isReadingIPA {
+                    HStack {
+                        ProgressView()
+                        Text("Reading IPA…")
+                    }
+                } else {
+                    Label("Read from IPA file", systemImage: "doc.zipper")
+                }
+            }
+            .disabled(isReadingIPA)
+            if let ipaMessage {
+                Text(ipaMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Wikipedia and IPA files")
+        } footer: {
+            Text("Wikipedia fills in release date, genre, developer, publisher, description and, if missing, platform and cover. An IPA file gives the name, icon and app ID. Only the game name is sent online.")
+        }
+    }
+
+    private var foldersSection: some View {
+        Section {
+            if folders.isEmpty {
+                Text("No folders yet. Make one with + Folder on the home screen.")
+                    .foregroundStyle(.secondary)
+            }
+            if !folders.isEmpty {
+                ForEach(folders) { folder in
+                    Toggle(isOn: Binding(
+                        get: { folderIDs.contains(folder.id) },
+                        set: { on in if on { folderIDs.insert(folder.id) } else { folderIDs.remove(folder.id) } }
+                    )) {
+                        Label(folder.name, systemImage: folder.icon)
+                            .foregroundStyle(folder.color)
+                    }
+                }
+            }
+        } footer: {
+            Text("A game can be in several folders.")
         }
     }
 
