@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The pages in the Settings sidebar.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case appearance, soundMotion, library, media, launching, backup, controller, about
+    case appearance, soundMotion, library, stats, media, launching, backup, controller, about
     var id: String { rawValue }
 
     var title: String {
@@ -12,6 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .appearance: return "Appearance"
         case .soundMotion: return "Sound & motion"
         case .library: return "Library"
+        case .stats: return "Stats"
         case .media: return "Media & storage"
         case .launching: return "Launching"
         case .backup: return "Backup"
@@ -25,6 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .appearance: return "rectangle.on.rectangle"
         case .soundMotion: return "speaker.wave.2.fill"
         case .library: return "square.grid.2x2.fill"
+        case .stats: return "chart.bar.fill"
         case .media: return "arrow.down.circle.fill"
         case .launching: return "arrow.right.circle.fill"
         case .backup: return "externaldrive.fill"
@@ -74,6 +76,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.sourceAppStore) private var sourceAppStore = false
     @AppStorage(AppSettings.sourceNintendo) private var sourceNintendo = true
     @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
+    @AppStorage(AppSettings.statusBar) private var statusBar = true
 
     @State private var page: SettingsPage? = .appearance
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -182,6 +185,7 @@ struct SettingsView: View {
         case .appearance: appearancePage
         case .soundMotion: soundPage
         case .library: libraryPage
+        case .stats: StatsView()
         case .media: mediaPage
         case .launching: launchingPage
         case .backup: backupPage
@@ -217,10 +221,11 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Platform badges on covers", isOn: $platformBadges)
+                Toggle("Clock and battery on the home screen", isOn: $statusBar)
             } header: {
                 Text("Look")
             } footer: {
-                Text("Background: the game's screenshot, colours from its cover, or a neon grid. Video position applies to the Console carousel.")
+                Text("Background: the game's screenshot, colours from its cover, or a neon grid. Video position applies to the Console carousel. Clock and battery shows the time, the iPad's battery and each controller's battery in the top corner, instead of the iPad status bar.")
             }
 
             Section {
@@ -375,6 +380,12 @@ struct SettingsView: View {
                 } label: {
                     LabeledContent("Platform logos", value: logos.isEmpty ? "Built-in" : "\(logos.count) custom")
                 }
+                NavigationLink {
+                    DuplicatesView()
+                } label: {
+                    let count = DuplicatesView.groups(in: games).count
+                    LabeledContent("Find duplicates", value: count == 0 ? "None" : "\(count) found")
+                }
                 LabeledContent("Folders", value: "\(folders.count)")
                 LabeledContent("Games", value: "\(games.count)")
             } footer: {
@@ -402,6 +413,17 @@ struct SettingsView: View {
                 .disabled(refreshProgress != nil || games.isEmpty)
             } footer: {
                 Text("Fills in what's missing for each game from the sources below. What you typed yourself is never overwritten. Only game names are sent.")
+            }
+
+            Section {
+                NavigationLink {
+                    ArtworkFixerView()
+                } label: {
+                    let count = games.filter { $0.coverData == nil || $0.backdropData == nil }.count
+                    LabeledContent("Fix missing artwork", value: count == 0 ? "All done" : "\(count) games")
+                }
+            } footer: {
+                Text("Goes through games without a cover or background image and lets you pick one from the online gallery.")
             }
 
             Section {

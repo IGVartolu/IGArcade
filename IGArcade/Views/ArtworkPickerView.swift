@@ -14,6 +14,7 @@ struct ArtworkPickerView: View {
     let platform: String
     let target: Target
     let onPick: (Data) -> Void
+    var onSkip: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AppSettings.sourceAppStore) private var includeAppStore = false
@@ -27,7 +28,9 @@ struct ArtworkPickerView: View {
     @State private var message: String?
     @State private var web: WebImageSearch.Engine?
 
-    init(name: String, platform: String, target: Target, onPick: @escaping (Data) -> Void) {
+    init(name: String, platform: String, target: Target, onPick: @escaping (Data) -> Void,
+         onSkip: (() -> Void)? = nil) {
+        self.onSkip = onSkip
         self.name = name
         self.platform = platform
         self.target = target
@@ -79,6 +82,14 @@ struct ArtworkPickerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                }
+                if let onSkip {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Skip") {
+                            onSkip()
+                            dismiss()
+                        }
+                    }
                 }
             }
             .navigationDestination(item: $web) { engine in

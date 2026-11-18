@@ -44,6 +44,8 @@ struct ArcadeBackground: View {
     var effectStyle: EffectStyle = .particles
     /// Effect in the selected cover's colours (true) or the effect's own colours (false).
     var effectCoverColors: Bool = true
+    /// Colours for the effect instead of the cover's (a folder's colour).
+    var effectColors: [Color]? = nil
 
     var body: some View {
         let colors = GamePalette.colors(for: game)
@@ -71,8 +73,8 @@ struct ArcadeBackground: View {
             }
 
             if effects && intensity > 0 {
-                AmbientParticles(colors: colors, intensity: intensity, style: effectStyle,
-                                 useCoverColors: effectCoverColors)
+                AmbientParticles(colors: effectColors ?? colors, intensity: intensity, style: effectStyle,
+                                 useCoverColors: effectColors != nil || effectCoverColors)
                     .animation(.easeInOut(duration: 0.6), value: game?.persistentModelID)
             }
         }

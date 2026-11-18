@@ -12,6 +12,11 @@ final class GameFolder {
     var colorHex: String = "#7C6BFF"
     var sortOrder: Int = 0
     var createdAt: Date = Date()
+    /// Background effect while this folder is selected: "" = same as Settings, "none" = off,
+    /// otherwise an EffectStyle raw value.
+    var effectRaw: String = ""
+    /// Draw the effect in the folder's colour instead of the cover's.
+    var effectInFolderColor: Bool = false
 
     init(name: String, icon: String = "folder.fill", colorHex: String = "#7C6BFF") {
         self.uuid = UUID()

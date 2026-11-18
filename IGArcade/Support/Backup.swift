@@ -32,6 +32,7 @@ struct BackupFile: Codable {
         var publisher: String?
         var releaseDate: Date?
         var wikidataID: String?
+        var playSeconds: Double?
     }
 
     struct FolderRecord: Codable {
@@ -40,6 +41,8 @@ struct BackupFile: Codable {
         var icon: String
         var colorHex: String
         var sortOrder: Int
+        var effectRaw: String?
+        var effectInFolderColor: Bool?
     }
 
     var app = "IG Arcade"
@@ -72,10 +75,12 @@ enum BackupService {
                                   appDescription: game.appDescription, rating: game.rating, ratingCount: game.ratingCount,
                                   ageRating: game.ageRating, previewVideoURL: game.previewVideoURL,
                                   sortOrder: game.sortOrder, folderIDs: game.folderIDs,
-                                  publisher: game.publisher, releaseDate: game.releaseDate, wikidataID: game.wikidataID)
+                                  publisher: game.publisher, releaseDate: game.releaseDate, wikidataID: game.wikidataID,
+                                  playSeconds: game.playSeconds)
         }
         var file = BackupFile(exportedAt: .now, settings: settings, games: records)
-        file.folders = folders.map { BackupFile.FolderRecord(uuid: $0.uuid, name: $0.name, icon: $0.icon, colorHex: $0.colorHex, sortOrder: $0.sortOrder) }
+        file.folders = folders.map { BackupFile.FolderRecord(uuid: $0.uuid, name: $0.name, icon: $0.icon, colorHex: $0.colorHex, sortOrder: $0.sortOrder,
+                                                              effectRaw: $0.effectRaw, effectInFolderColor: $0.effectInFolderColor) }
         var logoData: [String: Data] = [:]
         for logo in logos { if let data = logo.imageData { logoData[logo.key] = data } }
         file.platformLogos = logoData
@@ -142,6 +147,7 @@ enum BackupService {
             game.publisher = record.publisher ?? game.publisher
             game.releaseDate = record.releaseDate ?? game.releaseDate
             game.wikidataID = record.wikidataID ?? game.wikidataID
+            game.playSeconds = record.playSeconds ?? game.playSeconds
         }
         try? context.save()
 
@@ -170,6 +176,8 @@ enum BackupService {
             folder.name = record.name
             folder.icon = record.icon
             folder.colorHex = record.colorHex
+            folder.effectRaw = record.effectRaw ?? folder.effectRaw
+            folder.effectInFolderColor = record.effectInFolderColor ?? folder.effectInFolderColor
             folder.sortOrder = record.sortOrder
         }
         let existingLogos = (try? context.fetch(FetchDescriptor<PlatformLogo>())) ?? []

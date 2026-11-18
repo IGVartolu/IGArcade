@@ -18,6 +18,8 @@ struct FolderEditorView: View {
     @State private var members: Set<UUID>
     @State private var search = ""
     @State private var confirmDelete = false
+    @State private var effectRaw: String
+    @State private var effectInFolderColor: Bool
 
     init(folder: GameFolder?, preselected: Game? = nil, onDelete: ((GameFolder) -> Void)? = nil) {
         self.folder = folder
@@ -26,6 +28,8 @@ struct FolderEditorView: View {
         _icon = State(initialValue: folder?.icon ?? "folder.fill")
         _colorHex = State(initialValue: folder?.colorHex ?? FolderStyle.colors[0])
         _members = State(initialValue: preselected.map { [$0.uuid] } ?? [])
+        _effectRaw = State(initialValue: folder?.effectRaw ?? "")
+        _effectInFolderColor = State(initialValue: folder?.effectInFolderColor ?? false)
     }
 
     private var filteredGames: [Game] {
@@ -71,6 +75,22 @@ struct FolderEditorView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+
+                Section {
+                    Picker("Background effect", selection: $effectRaw) {
+                        Text("Same as Settings").tag("")
+                        Text("Off").tag("none")
+                        ForEach(EffectStyle.allCases) { style in
+                            Text(style.title).tag(style.rawValue)
+                        }
+                    }
+                    Toggle("Effect in folder colour", isOn: $effectInFolderColor)
+                        .disabled(effectRaw == "none")
+                } header: {
+                    Text("Theme")
+                } footer: {
+                    Text("Used on the home screen while this folder is selected in the filter bar.")
                 }
 
                 Section("Icon") {
@@ -168,6 +188,8 @@ struct FolderEditorView: View {
         target.name = name.trimmed
         target.icon = icon
         target.colorHex = colorHex
+        target.effectRaw = effectRaw
+        target.effectInFolderColor = effectInFolderColor
         for game in games {
             let inFolder = game.folderIDs.contains(target.id)
             if members.contains(game.uuid), !inFolder {

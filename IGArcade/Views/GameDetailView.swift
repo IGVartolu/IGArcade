@@ -501,6 +501,7 @@ struct GameDetailView: View {
             statTile("Last played", icon: "clock",
                      value: game.lastPlayed?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
             statTile("Launches", icon: "play.circle", value: "\(game.playCount)")
+            statTile("Play time", icon: "hourglass", value: game.playTimeText)
             statTile("Released", icon: "calendar.badge.clock",
                      value: game.releaseDate?.formatted(date: .abbreviated, time: .omitted) ?? "Unknown")
             statTile("Platform", icon: "gamecontroller", value: game.platform.trimmed.isEmpty ? "Not set" : game.platform)

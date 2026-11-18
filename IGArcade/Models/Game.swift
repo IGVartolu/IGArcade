@@ -18,6 +18,8 @@ final class Game {
     var createdAt: Date = Date()
     var lastPlayed: Date?
     var playCount: Int = 0
+    /// Total play time in seconds (see PlaySession).
+    var playSeconds: Double = 0
 
     var isFavorite: Bool = false
     /// Position in All Games; set by dragging. New games go to the end.

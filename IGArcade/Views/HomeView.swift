@@ -24,6 +24,8 @@ struct HomeView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(AppSettings.statusBar) private var statusBar = true
     @EnvironmentObject private var controller: ControllerManager
 
     @Query(sort: Game.librarySort) private var allGames: [Game]
@@ -66,6 +68,27 @@ struct HomeView: View {
     @State private var previewToken = 0
 
     private var layout: LayoutMode { LayoutMode(rawValue: layoutRaw) ?? .carousel }
+
+    /// The folder chosen in the filter bar, for its theme.
+    private var activeFolder: GameFolder? {
+        if case .folder(let id) = filter { return folders.first { $0.id == id } }
+        return nil
+    }
+
+    private var themeEffects: Bool {
+        guard let folder = activeFolder, !folder.effectRaw.isEmpty else { return ambientEffects }
+        return folder.effectRaw != "none"
+    }
+
+    private var themeEffectStyle: EffectStyle {
+        if let folder = activeFolder, let style = EffectStyle(rawValue: folder.effectRaw) { return style }
+        return EffectStyle(rawValue: effectStyleRaw) ?? .particles
+    }
+
+    private var themeEffectColors: [Color]? {
+        guard let folder = activeFolder, folder.effectInFolderColor else { return nil }
+        return [folder.color, folder.color.mix(with: .white, by: 0.35), folder.color.mix(with: .black, by: 0.2)]
+    }
 
     private var intensity: Double {
         AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion)
@@ -127,11 +150,13 @@ struct HomeView: View {
             ArcadeBackground(game: layout == .library ? nil : focusedGame,
                              style: BackgroundStyle(rawValue: backgroundRaw) ?? .screenshot,
                              previews: previewsAllowed && layout != .library && !bannerMode && detailGame == nil,
-                             effects: ambientEffects,
+                             effects: themeEffects,
                              intensity: intensity,
                              previewToken: previewToken,
-                             effectStyle: EffectStyle(rawValue: effectStyleRaw) ?? .particles,
-                             effectCoverColors: effectCoverColors)
+                             effectStyle: themeEffectStyle,
+                             effectCoverColors: effectCoverColors,
+                             effectColors: themeEffectColors)
+                .animation(.easeInOut(duration: 0.6), value: filter)
 
             VStack(spacing: 0) {
                 topBar
@@ -194,6 +219,12 @@ struct HomeView: View {
                 .environment(\.platformLogos, logoImages)
         }
         .onReceive(controller.events) { handle($0) }
+        .statusBarHidden(statusBar)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { PlaySession.appWentToBackground() }
+            if phase == .active { recordPlayTime() }
+        }
+        .onAppear { recordPlayTime() }
         .task {
             // Once per start: remove media files that no game uses.
             // Read straight from the database; skip entirely if that fails, so nothing in use is deleted.
@@ -420,6 +451,11 @@ struct HomeView: View {
 
     private var toolbarButtons: some View {
         HStack(spacing: 10) {
+            if statusBar {
+                StatusCluster()
+                    .id(controller.isConnected)
+                    .padding(.trailing, 4)
+            }
             GlassIconButton(symbol: showSearch ? "xmark" : "magnifyingglass", label: showSearch ? "Close search" : "Search games") {
                 withAnimation(.snappy) {
                     showSearch.toggle()
@@ -460,12 +496,24 @@ struct HomeView: View {
         game.lastPlayed = .now
         game.playCount += 1
         try? context.save()
+        PlaySession.started(game)
         PreviewPlayer.shared.suspend()
         Launcher.launch(game, direct: directLaunch, openURL: openURL)
         // If no app opened (IG Arcade is still on screen), un-pause the preview.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if UIApplication.shared.applicationState == .active { PreviewPlayer.shared.resume() }
+            if UIApplication.shared.applicationState == .active {
+                PreviewPlayer.shared.resume()
+                PlaySession.cancel()
+            }
         }
+    }
+
+    /// Adds the time since a game was launched, once IG Arcade is back on screen.
+    private func recordPlayTime() {
+        guard let session = PlaySession.finish(),
+              let game = allGames.first(where: { $0.uuid == session.game }) else { return }
+        game.playSeconds += session.seconds
+        try? context.save()
     }
 
     private func delete(_ game: Game) {
