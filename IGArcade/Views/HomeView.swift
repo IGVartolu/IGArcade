@@ -37,6 +37,7 @@ struct HomeView: View {
     @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
     @AppStorage(AppSettings.effectStyle) private var effectStyleRaw = EffectStyle.particles.rawValue
+    @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
     @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
@@ -129,7 +130,8 @@ struct HomeView: View {
                              effects: ambientEffects,
                              intensity: intensity,
                              previewToken: previewToken,
-                             effectStyle: EffectStyle(rawValue: effectStyleRaw) ?? .particles)
+                             effectStyle: EffectStyle(rawValue: effectStyleRaw) ?? .particles,
+                             effectCoverColors: effectCoverColors)
 
             VStack(spacing: 0) {
                 topBar

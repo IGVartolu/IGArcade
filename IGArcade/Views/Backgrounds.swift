@@ -42,6 +42,8 @@ struct ArcadeBackground: View {
     /// false plays the video once (trailer on the detail screen).
     var loopVideo: Bool = true
     var effectStyle: EffectStyle = .particles
+    /// Effect in the selected cover's colours (true) or the effect's own colours (false).
+    var effectCoverColors: Bool = true
 
     var body: some View {
         let colors = GamePalette.colors(for: game)
@@ -69,7 +71,9 @@ struct ArcadeBackground: View {
             }
 
             if effects && intensity > 0 {
-                AmbientParticles(colors: colors, intensity: intensity, style: effectStyle)
+                AmbientParticles(colors: colors, intensity: intensity, style: effectStyle,
+                                 useCoverColors: effectCoverColors)
+                    .animation(.easeInOut(duration: 0.6), value: game?.persistentModelID)
             }
         }
         .ignoresSafeArea()
@@ -246,6 +250,17 @@ struct AmbientParticles: View {
     let colors: [Color]
     let intensity: Double
     var style: EffectStyle = .particles
+    var useCoverColors: Bool = true
+
+    /// Colours used for this frame: the cover's, or the effect's own.
+    private var palette: [Color] {
+        if useCoverColors { return colors }
+        switch style {
+        case .embers: return emberColors
+        case .snow: return [.white]
+        case .particles, .stars: return [.white, Color(white: 0.85), Color(red: 0.8, green: 0.9, blue: 1)]
+        }
+    }
 
     private let emberColors: [Color] = [Color(red: 1, green: 0.55, blue: 0.15), Color(red: 1, green: 0.3, blue: 0.1),
                                         Color(red: 1, green: 0.8, blue: 0.3)]
@@ -284,7 +299,7 @@ struct AmbientParticles: View {
             let y = size.height * (1 - progress)
             let r = 1.2 + 3.2 * random(i * 7 + 5)
             let alpha = (0.15 + 0.5 * sin(.pi * progress)) * (0.5 + 0.5 * intensity)
-            glow(&context, x: x, y: y, r: r, color: colors[i % colors.count], alpha: alpha)
+            glow(&context, x: x, y: y, r: r, color: palette[i % palette.count], alpha: alpha)
         }
     }
 
@@ -296,8 +311,9 @@ struct AmbientParticles: View {
             let x = (random(i * 5) + 0.04 * sin(t * 0.6 + Double(i) * 1.7)) * size.width
             let y = size.height * progress
             let r = 1.2 + 2.6 * random(i * 5 + 3)
+            let flake = useCoverColors ? palette[i % palette.count] : Color.white
             context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                         with: .color(.white.opacity(0.35 + 0.45 * random(i * 5 + 4))))
+                         with: .color(flake.opacity(0.35 + 0.45 * random(i * 5 + 4))))
         }
     }
 
@@ -308,7 +324,7 @@ struct AmbientParticles: View {
             let y = random(i * 2 + 1) * size.height * 0.85
             let twinkle = 0.15 + 0.85 * abs(sin(t * (0.4 + random(i) * 1.2) * max(intensity, 0.3) + Double(i)))
             let r = 0.8 + 1.8 * random(i * 3 + 7)
-            glow(&context, x: x, y: y, r: r, color: colors[i % colors.count], alpha: twinkle * 0.8)
+            glow(&context, x: x, y: y, r: r, color: palette[i % palette.count], alpha: twinkle * 0.8)
         }
     }
 
@@ -321,7 +337,7 @@ struct AmbientParticles: View {
             let y = size.height * (1 - progress)
             let flicker = 0.6 + 0.4 * sin(t * 9 + Double(i) * 3)
             let r = 1 + 2.2 * random(i * 7 + 5)
-            glow(&context, x: x, y: y, r: r, color: emberColors[i % emberColors.count],
+            glow(&context, x: x, y: y, r: r, color: palette[i % palette.count],
                  alpha: (1 - progress) * 0.8 * flicker)
         }
     }

@@ -73,6 +73,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.sourceRetro) private var sourceRetro = true
     @AppStorage(AppSettings.sourceAppStore) private var sourceAppStore = false
     @AppStorage(AppSettings.sourceNintendo) private var sourceNintendo = true
+    @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
 
     @State private var page: SettingsPage? = .appearance
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -306,6 +307,16 @@ struct SettingsView: View {
                     Picker("Effect", selection: $effectStyleRaw) {
                         ForEach(EffectStyle.allCases) { style in
                             Text(style.title).tag(style.rawValue)
+                        }
+                    }
+                    Toggle(isOn: $effectCoverColors) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Use cover colours")
+                            Text(effectCoverColors
+                                 ? "The effect takes the colours of the selected game's cover and changes with it."
+                                 : "The effect uses its own colours: white light, white snow, orange embers.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
