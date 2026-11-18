@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Platform names, colours, icons and short labels for badges.
+/// Platform names, colours, icons and short labels for badges and chips.
 /// Built-in badges use generic icons and colours, not the brands' logos; you can add your own logo per platform.
 enum Platforms {
     static let suggestions = [
@@ -14,7 +14,10 @@ enum Platforms {
     ]
 
     struct Style {
+        /// Deep colour, used to fill the active chip.
         let color: Color
+        /// Light version of the same colour, for icons on dark glass.
+        let light: Color
         let symbol: String
         let short: String
     }
@@ -23,38 +26,61 @@ enum Platforms {
         name.trimmed.lowercased()
     }
 
+    /// One family per brand, but every console its own shade and icon,
+    /// so for example Xbox 360 and the original Xbox are easy to tell apart.
     static func style(for name: String) -> Style {
         let n = key(name)
-        let short = shortName(n, original: name.trimmed)
-        let xbox = Color(red: 0.06, green: 0.49, blue: 0.06)
-        let playstation = Color(red: 0.0, green: 0.30, blue: 0.75)
-        let nintendo = Color(red: 0.88, green: 0.0, blue: 0.08)
 
-        if n.contains("xbox") { return Style(color: xbox, symbol: "logo.xbox", short: short) }
-        if n.contains("playstation") || n.hasPrefix("ps") { return Style(color: playstation, symbol: "logo.playstation", short: short) }
-        if ["nintendo", "switch", "wii", "gamecube", "game boy", "nes", "snes", "3ds"].contains(where: { n.contains($0) }) || n == "ds" {
-            return Style(color: nintendo, symbol: "gamecontroller.fill", short: short)
+        func make(_ h: Double, _ s: Double, _ b: Double, _ symbol: String, _ short: String) -> Style {
+            Style(color: Color(hue: h, saturation: s, brightness: b),
+                  light: Color(hue: h, saturation: min(s, 0.55), brightness: 1),
+                  symbol: symbol, short: short)
         }
-        if n.contains("sega") || n.contains("genesis") || n.contains("dreamcast") {
-            return Style(color: Color(red: 0.05, green: 0.35, blue: 0.85), symbol: "gamecontroller.fill", short: short)
-        }
-        if n == "ios" || n.contains("iphone") || n.contains("ipad") { return Style(color: Color(white: 0.35), symbol: "ipad.landscape", short: short) }
-        if n.contains("cloud") { return Style(color: Color(red: 0.0, green: 0.55, blue: 0.65), symbol: "cloud.fill", short: short) }
-        if n == "pc" || n.contains("windows") { return Style(color: Color(red: 0.2, green: 0.25, blue: 0.4), symbol: "desktopcomputer", short: short) }
-        if n == "web" { return Style(color: Color(red: 0.3, green: 0.3, blue: 0.55), symbol: "globe", short: short) }
-        return Style(color: Theme.accent, symbol: "gamecontroller.fill", short: short)
-    }
 
-    private static func shortName(_ n: String, original: String) -> String {
-        let known: [String: String] = [
-            "xbox 360": "X360", "xbox one": "XB1", "xbox series x|s": "XSX", "xbox series x": "XSX",
-            "playstation": "PS1", "playstation 2": "PS2", "playstation 3": "PS3", "playstation 4": "PS4",
-            "playstation 5": "PS5", "ps vita": "Vita", "nintendo switch": "Switch", "nintendo 3ds": "3DS",
-            "nintendo ds": "DS", "nintendo 64": "N64", "game boy advance": "GBA", "game boy color": "GBC",
-            "game boy": "GB", "gamecube": "GC", "sega genesis": "Genesis",
-        ]
-        if let value = known[n] { return value }
-        return original.count > 9 ? String(original.prefix(8)) + "…" : original
+        switch n {
+        // Xbox family: greens from bright to near-black
+        case "xbox 360": return make(0.24, 0.85, 0.62, "circle.circle.fill", "360")
+        case "xbox one": return make(0.33, 0.85, 0.45, "logo.xbox", "One")
+        case "xbox series x|s", "xbox series x", "xbox series s", "xbox series": return make(0.36, 0.7, 0.3, "square.stack.3d.up.fill", "Series")
+        case "xbox": return make(0.30, 0.55, 0.28, "logo.xbox", "Xbox")
+        // PlayStation family: grey → deep blue → black
+        case "playstation", "playstation 1", "ps1": return make(0.62, 0.12, 0.55, "logo.playstation", "PS1")
+        case "playstation 2", "ps2": return make(0.62, 0.9, 0.5, "logo.playstation", "PS2")
+        case "playstation 3", "ps3": return make(0.64, 0.35, 0.3, "logo.playstation", "PS3")
+        case "playstation 4", "ps4": return make(0.6, 0.8, 0.55, "logo.playstation", "PS4")
+        case "playstation 5", "ps5": return make(0.6, 0.15, 0.7, "logo.playstation", "PS5")
+        case "psp": return make(0.58, 0.5, 0.45, "rectangle.landscape.rotate", "PSP")
+        case "ps vita": return make(0.55, 0.7, 0.55, "rectangle.landscape.rotate", "Vita")
+        // Nintendo family: reds, each console a different icon
+        case "nintendo switch", "switch": return make(0.99, 0.85, 0.75, "switch.2", "Switch")
+        case "nintendo 3ds", "3ds": return make(0.0, 0.75, 0.6, "rectangle.split.1x2.fill", "3DS")
+        case "nintendo ds", "ds": return make(0.0, 0.25, 0.6, "rectangle.split.1x2", "DS")
+        case "wii": return make(0.58, 0.08, 0.75, "dot.radiowaves.left.and.right", "Wii")
+        case "wii u": return make(0.55, 0.6, 0.65, "ipad.landscape", "Wii U")
+        case "gamecube": return make(0.75, 0.55, 0.5, "cube.fill", "GC")
+        case "nintendo 64", "n64": return make(0.02, 0.7, 0.5, "gamecontroller.fill", "N64")
+        case "snes", "super nintendo": return make(0.75, 0.3, 0.55, "gamecontroller", "SNES")
+        case "nes": return make(0.0, 0.0, 0.45, "gamecontroller", "NES")
+        case "game boy", "gb": return make(0.2, 0.3, 0.5, "rectangle.portrait.fill", "GB")
+        case "game boy color", "gbc": return make(0.85, 0.55, 0.6, "rectangle.portrait.fill", "GBC")
+        case "game boy advance", "gba": return make(0.72, 0.6, 0.55, "rectangle.landscape.rotate", "GBA")
+        // Others
+        case "sega genesis", "genesis", "mega drive": return make(0.6, 0.0, 0.25, "gamecontroller.fill", "Genesis")
+        case "dreamcast": return make(0.08, 0.8, 0.8, "hurricane", "DC")
+        case "ios", "iphone", "ipad": return make(0.6, 0.05, 0.5, "ipad.landscape", "iOS")
+        case "cloud": return make(0.52, 0.7, 0.55, "cloud.fill", "Cloud")
+        case "pc", "windows": return make(0.6, 0.35, 0.35, "desktopcomputer", "PC")
+        case "web": return make(0.7, 0.3, 0.45, "globe", "Web")
+        default: break
+        }
+
+        // Unknown names: a calm colour from the brand family if recognisable, else the accent.
+        let original = name.trimmed
+        let short = original.count > 9 ? String(original.prefix(8)) + "…" : original
+        if n.contains("xbox") { return make(0.33, 0.7, 0.4, "logo.xbox", short) }
+        if n.contains("playstation") || n.hasPrefix("ps") { return make(0.62, 0.7, 0.45, "logo.playstation", short) }
+        if n.contains("nintendo") || n.contains("game boy") { return make(0.0, 0.7, 0.55, "gamecontroller.fill", short) }
+        return make(0.72, 0.4, 0.5, "gamecontroller.fill", short)
     }
 }
 
@@ -70,7 +96,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Small platform badge: your own logo if you added one, otherwise a coloured label.
+/// Platform badge on covers and in Settings: dark glass with a coloured icon,
+/// or your own logo if you added one.
 struct PlatformBadge: View {
     let platform: String
     var large: Bool = false
@@ -80,29 +107,29 @@ struct PlatformBadge: View {
     var body: some View {
         let name = platform.trimmed
         if !name.isEmpty {
-            if let logo = logos[Platforms.key(name)] {
-                Image(uiImage: logo)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: large ? 26 : 16)
-                    .padding(.horizontal, large ? 10 : 6)
-                    .padding(.vertical, large ? 6 : 4)
-                    .background(.black.opacity(0.55), in: Capsule())
-                    .accessibilityLabel(name)
-            } else {
-                let style = Platforms.style(for: name)
-                HStack(spacing: large ? 6 : 4) {
-                    Image(systemName: style.symbol)
-                    Text(style.short).lineLimit(1)
+            Group {
+                if let logo = logos[Platforms.key(name)] {
+                    Image(uiImage: logo)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: large ? 22 : 14)
+                } else {
+                    let style = Platforms.style(for: name)
+                    HStack(spacing: large ? 6 : 4) {
+                        Image(systemName: style.symbol)
+                            .foregroundStyle(style.light)
+                        Text(style.short)
+                            .lineLimit(1)
+                            .foregroundStyle(.white)
+                    }
+                    .font(large ? .subheadline.weight(.bold) : .caption2.weight(.heavy))
                 }
-                .font(large ? .subheadline.weight(.bold) : .caption2.weight(.heavy))
-                .foregroundStyle(.white)
-                .padding(.horizontal, large ? 10 : 6)
-                .padding(.vertical, large ? 5 : 3)
-                .background(style.color, in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.25)))
-                .accessibilityLabel(name)
             }
+            .padding(.horizontal, large ? 10 : 6)
+            .padding(.vertical, large ? 5 : 3)
+            .background(.black.opacity(0.55), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
+            .accessibilityLabel(name)
         }
     }
 }

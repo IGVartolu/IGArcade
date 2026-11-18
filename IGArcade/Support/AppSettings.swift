@@ -30,6 +30,18 @@ enum AppSettings {
     static var isLowPower: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
 }
 
+private struct ArtworkTintKey: EnvironmentKey {
+    static let defaultValue: Color = Theme.accent
+}
+
+extension EnvironmentValues {
+    /// Deep colour from the selected game's artwork, for filled controls.
+    var artworkTint: Color {
+        get { self[ArtworkTintKey.self] }
+        set { self[ArtworkTintKey.self] = newValue }
+    }
+}
+
 /// Where the preview video plays in the Console carousel.
 enum VideoPosition: String, CaseIterable, Identifiable {
     case background, banner

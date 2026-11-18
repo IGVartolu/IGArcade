@@ -10,6 +10,7 @@ struct SplitListView: View {
     var canReorder: Bool = false
 
     @EnvironmentObject private var controller: ControllerManager
+    @Environment(\.artworkTint) private var artworkTint
     @State private var selectedIndex = 0
 
     var body: some View {
@@ -84,11 +85,11 @@ struct SplitListView: View {
             if selected {
                 Image(systemName: "play.fill")
                     .font(.caption)
-                    .foregroundStyle(Theme.accentAlt)
+                    .foregroundStyle(.tint)
             }
         }
         .padding(8)
-        .background(selected ? Theme.accent.opacity(0.4) : Color.clear,
+        .background(selected ? artworkTint.opacity(0.6) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
         .animation(.snappy, value: selected)

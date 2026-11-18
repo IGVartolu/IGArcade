@@ -11,6 +11,7 @@ struct LibraryView: View {
     let actions: GameActions
 
     @EnvironmentObject private var controller: ControllerManager
+    @Environment(\.artworkTint) private var artworkTint
     @State private var search = ""
 
     /// Dragging only in All Games without a search, where the order is yours.
@@ -84,7 +85,7 @@ struct LibraryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
-                        .background(tab == item ? Theme.accent.opacity(0.4) : Color.clear,
+                        .background(tab == item ? artworkTint.opacity(0.6) : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(Rectangle())
                 }

@@ -211,6 +211,7 @@ struct CoverTile: View {
     var cornerRadius: CGFloat = 22
 
     @AppStorage(AppSettings.platformBadges) private var showPlatformBadge = true
+    @Environment(\.artworkTint) private var artworkTint
 
     var body: some View {
         tile
@@ -260,11 +261,11 @@ struct CoverTile: View {
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(
-                    isSelected ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.white.opacity(0.12)),
+                    isSelected ? AnyShapeStyle(TintShapeStyle.tint) : AnyShapeStyle(Color.white.opacity(0.12)),
                     lineWidth: isSelected ? 4 : 1
                 )
             }
-            .shadow(color: isSelected ? Theme.accent.opacity(0.7) : .black.opacity(0.45),
+            .shadow(color: isSelected ? artworkTint.opacity(0.8) : .black.opacity(0.45),
                     radius: isSelected ? 22 : 10,
                     y: isSelected ? 0 : 6)
             .contentShape(shape)

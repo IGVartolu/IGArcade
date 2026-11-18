@@ -99,7 +99,7 @@ struct HeroView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(isResume ? "Continue playing" : "Featured")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.accentAlt)
+                        .foregroundStyle(.tint)
                     Text(game.name)
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                         .lineLimit(2)
@@ -135,7 +135,7 @@ struct HeroView: View {
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(
-                selected ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.white.opacity(0.12)),
+                selected ? AnyShapeStyle(TintShapeStyle.tint) : AnyShapeStyle(Color.white.opacity(0.12)),
                 lineWidth: selected ? 4 : 1
             )
         }

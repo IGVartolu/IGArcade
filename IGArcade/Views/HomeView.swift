@@ -155,6 +155,9 @@ struct HomeView: View {
             .animation(.easeInOut(duration: 0.25), value: layout)
         }
         .environment(\.platformLogos, logoImages)
+        .tint(GamePalette.colors(for: focusedGame).first ?? Theme.accent)
+        .environment(\.artworkTint, GamePalette.buttonColor(for: focusedGame))
+        .animation(.easeInOut(duration: 0.4), value: focusedGame?.uuid)
         .sheet(item: $sheet) { item in
             Group {
                 switch item {
@@ -330,18 +333,27 @@ struct HomeView: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
         } else {
-            VStack(spacing: 10) {
-                HStack(spacing: 16) {
-                    logo
-                        .layoutPriority(1)
-                    Spacer(minLength: 8)
-                    if showsTabPicker {
-                        tabPicker
-                            .frame(minWidth: 0, maxWidth: 440)
-                        Spacer(minLength: 8)
+            VStack(spacing: 12) {
+                // Landscape: everything on one row. Portrait: the tabs move to their own full-width row.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        logo
+                        Spacer(minLength: 16)
+                        if showsTabPicker {
+                            tabPicker
+                                .fixedSize()
+                            Spacer(minLength: 16)
+                        }
+                        toolbarButtons
                     }
-                    toolbarButtons
-                        .layoutPriority(2)
+                    VStack(spacing: 12) {
+                        HStack {
+                            logo
+                            Spacer(minLength: 8)
+                            toolbarButtons
+                        }
+                        if showsTabPicker { tabPicker }
+                    }
                 }
                 if showSearch { searchField }
             }
@@ -378,7 +390,7 @@ struct HomeView: View {
         HStack(spacing: 8) {
             Image(systemName: "gamecontroller.fill")
                 .font(.title2)
-                .foregroundStyle(Theme.accentGradient)
+                .foregroundStyle(.tint)
             Text("IG ARCADE")
                 .font(.system(size: 24, weight: .black, design: .rounded))
                 .tracking(1.5)

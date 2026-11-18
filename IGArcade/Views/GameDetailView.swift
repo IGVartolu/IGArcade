@@ -87,6 +87,8 @@ struct GameDetailView: View {
             isRefreshing = false
         }
         .onReceive(controller.events) { handle($0) }
+        .tint(GamePalette.colors(for: game).first ?? Theme.accent)
+        .environment(\.artworkTint, GamePalette.buttonColor(for: game))
     }
 
     // MARK: - Hero
