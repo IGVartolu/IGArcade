@@ -148,7 +148,6 @@ struct HomeView: View {
             .animation(.snappy, value: controller.isConnected)
             .animation(.easeInOut(duration: 0.25), value: layout)
         }
-        .environment(\.gameOfTheDayID, gameOfTheDay?.uuid)
         .environment(\.platformLogos, logoImages)
         .sheet(item: $sheet) { item in
             Group {
@@ -176,6 +175,16 @@ struct HomeView: View {
                 .environment(\.platformLogos, logoImages)
         }
         .onReceive(controller.events) { handle($0) }
+        .task {
+            // Once per start: remove media files that no game uses.
+            // Read straight from the database; skip entirely if that fails, so nothing in use is deleted.
+            guard let stored = try? context.fetch(FetchDescriptor<Game>()) else { return }
+            let videos = Set(stored.map(\.localVideoName).filter { !$0.isEmpty })
+            let shots = Set(stored.flatMap(\.screenshotURLs))
+            await Task.detached(priority: .background) {
+                MediaStore.removeOrphans(videoNames: videos, screenshotRefs: shots)
+            }.value
+        }
         .onChange(of: focusedGame?.uuid) { AmbientAudio.shared.click() }
     }
 
@@ -389,6 +398,10 @@ struct HomeView: View {
         try? context.save()
         PreviewPlayer.shared.suspend()
         Launcher.launch(game, direct: directLaunch, openURL: openURL)
+        // If no app opened (IG Arcade is still on screen), un-pause the preview.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if UIApplication.shared.applicationState == .active { PreviewPlayer.shared.resume() }
+        }
     }
 
     private func delete(_ game: Game) {
@@ -396,6 +409,7 @@ struct HomeView: View {
         if detailGame?.persistentModelID == game.persistentModelID { detailGame = nil }
         PreviewPlayer.shared.stop()
         MediaStore.deleteVideo(named: game.localVideoName)
+        game.screenshotURLs.forEach(MediaStore.deleteScreenshot)
         context.delete(game)
         try? context.save()
     }

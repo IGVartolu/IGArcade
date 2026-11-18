@@ -102,6 +102,9 @@ enum Launcher {
         return nil
     }
 
+    /// Whether iOS shares the installed-apps list with IG Arcade (checked once).
+    static let installedAppsAvailable: Bool = !installedApps().isEmpty
+
     /// Whether isInstalled(bundleID:) gives real answers on this device (Safari is always installed).
     static let canCheckInstalled: Bool = isInstalled(bundleID: "com.apple.mobilesafari") == true
 

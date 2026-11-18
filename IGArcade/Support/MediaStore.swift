@@ -169,6 +169,16 @@ enum MediaStore {
         }
     }
 
+    /// Deletes own videos and screenshots that no game refers to (left over from older versions or crashes).
+    static func removeOrphans(videoNames: Set<String>, screenshotRefs: Set<String>) {
+        removeOrphanVideos(keeping: videoNames)
+        let keep = Set(screenshotRefs.filter { $0.hasPrefix("local:") }.map { String($0.dropFirst(6)) })
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: screenshotsDirectory.path)) ?? []
+        for file in files where !keep.contains(file) {
+            try? FileManager.default.removeItem(at: screenshotsDirectory.appendingPathComponent(file))
+        }
+    }
+
     // MARK: - Storage
 
     static func size(of directory: URL) -> Int64 {

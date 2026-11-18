@@ -36,6 +36,10 @@ final class Game {
     var rating: Double = 0
     var ratingCount: Int = 0
     var ageRating: String = ""
+    var publisher: String = ""
+    var releaseDate: Date?
+    /// Wikidata ID the game info came from (e.g. Q137802 for Halo 3).
+    var wikidataID: String = ""
 
     /// App Store preview video (streamed).
     var previewVideoURL: String = ""
@@ -81,10 +85,6 @@ final class Game {
         return remote.isEmpty ? nil : URL(string: remote)
     }
 
-    var hasAppStoreInfo: Bool {
-        !developer.isEmpty || !screenshotURLs.isEmpty || !appDescription.isEmpty
-    }
-
     /// Copies App Store details. With `overwrite` false (automatic lookups), only empty fields
     /// are filled, so text and screenshots you added yourself are kept.
     func apply(_ app: AppStoreApp, overwrite: Bool = true) {
@@ -98,6 +98,17 @@ final class Game {
         ratingCount = app.userRatingCount ?? 0
         if overwrite || ageRating.trimmed.isEmpty { ageRating = app.contentAdvisoryRating ?? "" }
         if platform.trimmed.isEmpty { platform = "iOS" }
+    }
+
+    /// Fills game info from Wikidata/Wikipedia. With `overwrite` false only empty fields change.
+    func apply(_ info: GameInfo, overwrite: Bool) {
+        wikidataID = info.wikidataID
+        if overwrite || releaseDate == nil, let date = info.releaseDate { releaseDate = date }
+        if overwrite || genre.trimmed.isEmpty, !info.genres.isEmpty { genre = info.genres.prefix(2).joined(separator: ", ") }
+        if overwrite || developer.trimmed.isEmpty, let first = info.developers.first { developer = first }
+        if overwrite || publisher.trimmed.isEmpty, let first = info.publishers.first { publisher = first }
+        if overwrite || appDescription.trimmed.isEmpty, let text = info.description, !text.isEmpty { appDescription = text }
+        if platform.trimmed.isEmpty, let first = info.platforms.first { platform = first }
     }
 
     /// shortcuts://run-shortcut?name=<name> runs the shortcut, which opens the game.

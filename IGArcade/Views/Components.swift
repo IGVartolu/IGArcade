@@ -5,7 +5,6 @@ enum Theme {
     static let accent = Color(red: 0.49, green: 0.42, blue: 1.0)
     static let accentAlt = Color(red: 0.0, green: 0.82, blue: 1.0)
     static let accentGradient = LinearGradient(colors: [accentAlt, accent], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let backgroundTop = Color(red: 0.07, green: 0.05, blue: 0.16)
     static let backgroundBottom = Color(red: 0.01, green: 0.01, blue: 0.04)
 
     private static let placeholderPalettes: [[Color]] = [

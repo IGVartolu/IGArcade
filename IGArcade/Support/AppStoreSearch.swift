@@ -104,9 +104,8 @@ enum MediaFetcher {
     static func refresh(_ game: Game, force: Bool = false) async {
         if !force, let checked = game.mediaCheckedAt, Date().timeIntervalSince(checked) < 7 * 24 * 3600 { return }
         let bundle = game.bundleID.trimmed
-        guard !bundle.isEmpty else { return }
 
-        if let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
+        if !bundle.isEmpty, let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
             game.apply(app, overwrite: false)
             if game.coverData == nil, let data = await AppStoreSearch.download(app.artworkUrl512) {
                 game.coverData = ImageProcessor.coverData(from: data)
@@ -116,8 +115,26 @@ enum MediaFetcher {
                 game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 1600)
             }
         }
-        if game.previewVideoURL.isEmpty, let video = await AppStoreSearch.previewVideoURL(appID: game.appStoreID) {
+        if game.previewVideoURL.isEmpty, game.appStoreID > 0,
+           let video = await AppStoreSearch.previewVideoURL(appID: game.appStoreID) {
             game.previewVideoURL = video
+        }
+        // Release date, genre, developer, publisher and description from Wikidata/Wikipedia.
+        let missingInfo = game.releaseDate == nil || game.genre.trimmed.isEmpty || game.appDescription.trimmed.isEmpty
+        if missingInfo {
+            var info: GameInfo?
+            if !game.wikidataID.isEmpty {
+                info = try? await GameInfoService.info(for: game.wikidataID)
+            } else {
+                info = await GameInfoService.bestMatch(for: game.name)
+            }
+            if let info {
+                game.apply(info, overwrite: false)
+                if game.coverData == nil, let data = await AppStoreSearch.download(info.imageURL) {
+                    game.coverData = ImageProcessor.coverData(from: data)
+                    GamePalette.invalidate(game)
+                }
+            }
         }
         game.mediaCheckedAt = .now
         try? game.modelContext?.save()

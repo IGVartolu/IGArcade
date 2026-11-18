@@ -29,6 +29,9 @@ struct BackupFile: Codable {
         var previewVideoURL: String?
         var sortOrder: Int?
         var folderIDs: [String]?
+        var publisher: String?
+        var releaseDate: Date?
+        var wikidataID: String?
     }
 
     struct FolderRecord: Codable {
@@ -68,7 +71,8 @@ enum BackupService {
                                   screenshotURLs: game.screenshotURLs, developer: game.developer, genre: game.genre,
                                   appDescription: game.appDescription, rating: game.rating, ratingCount: game.ratingCount,
                                   ageRating: game.ageRating, previewVideoURL: game.previewVideoURL,
-                                  sortOrder: game.sortOrder, folderIDs: game.folderIDs)
+                                  sortOrder: game.sortOrder, folderIDs: game.folderIDs,
+                                  publisher: game.publisher, releaseDate: game.releaseDate, wikidataID: game.wikidataID)
         }
         var file = BackupFile(exportedAt: .now, settings: settings, games: records)
         file.folders = folders.map { BackupFile.FolderRecord(uuid: $0.uuid, name: $0.name, icon: $0.icon, colorHex: $0.colorHex, sortOrder: $0.sortOrder) }
@@ -90,7 +94,12 @@ enum BackupService {
     /// Adds or updates games by ID. With `replace`, the current library is removed first.
     static func restore(_ backup: BackupFile, replace: Bool, existing: [Game], context: ModelContext) {
         if replace {
-            existing.forEach { context.delete($0) }
+            for game in existing {
+                MediaStore.deleteVideo(named: game.localVideoName)
+                game.screenshotURLs.forEach(MediaStore.deleteScreenshot)
+                context.delete(game)
+            }
+            ((try? context.fetch(FetchDescriptor<GameFolder>())) ?? []).forEach { context.delete($0) }
         }
         var current: [UUID: Game] = [:]
         if !replace {
@@ -130,6 +139,9 @@ enum BackupService {
             game.previewVideoURL = record.previewVideoURL ?? game.previewVideoURL
             game.sortOrder = record.sortOrder ?? game.sortOrder
             game.folderIDs = record.folderIDs ?? game.folderIDs
+            game.publisher = record.publisher ?? game.publisher
+            game.releaseDate = record.releaseDate ?? game.releaseDate
+            game.wikidataID = record.wikidataID ?? game.wikidataID
         }
         try? context.save()
 

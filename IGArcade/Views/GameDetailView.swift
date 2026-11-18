@@ -81,7 +81,7 @@ struct GameDetailView: View {
             withAnimation(.easeInOut(duration: 0.5)) { playingTrailer = false }
         }
         .task {
-            guard autoMedia, !game.bundleID.trimmed.isEmpty else { return }
+            guard autoMedia else { return }
             isRefreshing = true
             await MediaFetcher.refresh(game)
             isRefreshing = false
@@ -183,7 +183,7 @@ struct GameDetailView: View {
     }
 
     private var metaLine: String {
-        [game.platform, game.genre, game.ageRating].map(\.trimmed).filter { !$0.isEmpty }.joined(separator: " · ")
+        [game.platform, game.releaseDate.map { $0.formatted(.dateTime.year()) } ?? "", game.genre, game.ageRating].map(\.trimmed).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var ratingView: some View {
@@ -211,6 +211,8 @@ struct GameDetailView: View {
             statTile("Last played", icon: "clock",
                      value: game.lastPlayed?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
             statTile("Launches", icon: "play.circle", value: "\(game.playCount)")
+            statTile("Released", icon: "calendar.badge.clock",
+                     value: game.releaseDate?.formatted(date: .abbreviated, time: .omitted) ?? "Unknown")
             statTile("Platform", icon: "gamecontroller", value: game.platform.trimmed.isEmpty ? "Not set" : game.platform)
             statTile("Added", icon: "calendar", value: game.createdAt.formatted(date: .abbreviated, time: .omitted))
         }
@@ -277,6 +279,8 @@ struct GameDetailView: View {
     private var infoCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             infoRow("Developer", game.developer)
+            infoRow("Publisher", game.publisher)
+            infoRow("Released", game.releaseDate?.formatted(date: .long, time: .omitted) ?? "")
             infoRow("Genre", game.genre)
             infoRow("Platform", game.platform)
             infoRow("Age rating", game.ageRating)

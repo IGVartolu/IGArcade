@@ -84,14 +84,3 @@ enum AnimationIntensity: String, CaseIterable, Identifiable {
     }
 }
 
-private struct GameOfTheDayKey: EnvironmentKey {
-    static let defaultValue: UUID? = nil
-}
-
-extension EnvironmentValues {
-    /// The current Game of the Day, or nil when the feature is off.
-    var gameOfTheDayID: UUID? {
-        get { self[GameOfTheDayKey.self] }
-        set { self[GameOfTheDayKey.self] = newValue }
-    }
-}

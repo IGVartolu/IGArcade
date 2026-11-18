@@ -28,6 +28,12 @@ struct GameEditorView: View {
     @State private var genre: String
     @State private var developer: String
     @State private var appDescription: String
+    @State private var publisher: String
+    @State private var releaseDate: Date?
+    @State private var wikidataID: String
+    @State private var showInfoSearch = false
+    @State private var isLoadingInfo = false
+    @State private var infoMessage: String?
     @State private var screenshotURLs: [String]
     @State private var screenshotItems: [PhotosPickerItem] = []
     @State private var isAddingScreenshots = false
@@ -81,6 +87,9 @@ struct GameEditorView: View {
         _genre = State(initialValue: game?.genre ?? "")
         _developer = State(initialValue: game?.developer ?? "")
         _appDescription = State(initialValue: game?.appDescription ?? "")
+        _publisher = State(initialValue: game?.publisher ?? "")
+        _releaseDate = State(initialValue: game?.releaseDate)
+        _wikidataID = State(initialValue: game?.wikidataID ?? "")
         _screenshotURLs = State(initialValue: game?.screenshotURLs ?? [])
     }
 
@@ -304,16 +313,83 @@ struct GameEditorView: View {
 
     private var detailsSection: some View {
         Section {
+            Button {
+                showInfoSearch = true
+            } label: {
+                if isLoadingInfo {
+                    HStack {
+                        ProgressView()
+                        Text("Getting game info…")
+                    }
+                } else {
+                    Label("Find game info online", systemImage: "globe")
+                }
+            }
+            .disabled(isLoadingInfo)
+            if let infoMessage {
+                Text(infoMessage).font(.footnote).foregroundStyle(.secondary)
+            }
             TextField("Genre", text: $genre)
                 .textInputAutocapitalization(.words)
             TextField("Developer", text: $developer)
                 .textInputAutocapitalization(.words)
+            TextField("Publisher", text: $publisher)
+                .textInputAutocapitalization(.words)
+            if let date = releaseDate {
+                HStack {
+                    DatePicker("Released", selection: Binding(get: { date }, set: { releaseDate = $0 }),
+                               displayedComponents: .date)
+                    Button {
+                        releaseDate = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove release date")
+                }
+            } else {
+                Button {
+                    releaseDate = Date()
+                } label: {
+                    Label("Add release date", systemImage: "calendar.badge.plus")
+                }
+            }
             TextField("Description", text: $appDescription, axis: .vertical)
                 .lineLimit(4...12)
         } header: {
             Text("Details")
         } footer: {
-            Text("Shown on the game's detail screen. Fill these in yourself for sideloaded games.")
+            Text("Find game info online fills in the release date, genre, developer, publisher, description and, if missing, the platform and artwork from Wikipedia. Only the game name is sent. You can change everything afterwards.")
+        }
+        .sheet(isPresented: $showInfoSearch) {
+            GameInfoSearchView(initialQuery: name.trimmed.isEmpty ? searchTerm : name.trimmed) { candidate in
+                loadInfo(candidate)
+            }
+        }
+    }
+
+    private func loadInfo(_ candidate: GameInfoCandidate) {
+        isLoadingInfo = true
+        infoMessage = nil
+        Task {
+            do {
+                let info = try await GameInfoService.info(for: candidate.id)
+                wikidataID = info.wikidataID
+                if name.trimmed.isEmpty { name = info.title }
+                if let date = info.releaseDate { releaseDate = date }
+                if !info.genres.isEmpty { genre = info.genres.prefix(2).joined(separator: ", ") }
+                if let first = info.developers.first { developer = first }
+                if let first = info.publishers.first { publisher = first }
+                if let text = info.description, !text.isEmpty { appDescription = text }
+                if platform.trimmed.isEmpty, let first = info.platforms.first { platform = first }
+                if coverData == nil, let data = await AppStoreSearch.download(info.imageURL) {
+                    coverData = ImageProcessor.coverData(from: data)
+                }
+                infoMessage = "Filled in from Wikipedia: \(info.title)."
+            } catch {
+                infoMessage = "Couldn't get game info. Check your connection and try again."
+            }
+            isLoadingInfo = false
         }
     }
 
@@ -659,10 +735,12 @@ struct GameEditorView: View {
             if let ipaMessage {
                 Text(ipaMessage).font(.footnote).foregroundStyle(.secondary)
             }
+            if Launcher.installedAppsAvailable {
             Button {
                 showInstalledApps = true
             } label: {
                 Label("Choose from installed apps", systemImage: "square.grid.3x3.square")
+            }
             }
             Button {
                 let ok = Launcher.openApp(bundleID: bundleID.trimmed)
@@ -735,6 +813,8 @@ struct GameEditorView: View {
             target = Game(name: name.trimmed)
             context.insert(target)
         }
+        let removed = Set(target.screenshotURLs).subtracting(screenshotURLs)
+        removed.forEach(MediaStore.deleteScreenshot)
         if let linkedApp { target.apply(linkedApp) }
 
         let coverChanged = target.coverData != coverData
@@ -744,8 +824,7 @@ struct GameEditorView: View {
         target.name = name.trimmed
         target.platform = platform.trimmed
         target.isFavorite = isFavorite
-        let validFolders = Set(folders.map(\.id))
-        target.folderIDs = target.folderIDs.filter { !validFolders.contains($0) } + folders.map(\.id).filter { folderIDs.contains($0) }
+        target.folderIDs = folders.map(\.id).filter { folderIDs.contains($0) }
         target.bundleID = bundleID.trimmed
         target.urlScheme = urlScheme.trimmed
         target.shortcutName = shortcutName.trimmed
@@ -753,12 +832,13 @@ struct GameEditorView: View {
         target.backdropData = backdropData
         target.previewVideoURL = previewVideoURL
         target.localVideoName = localVideoName
-        let removed = Set(target.screenshotURLs).subtracting(screenshotURLs)
-        removed.forEach(MediaStore.deleteScreenshot)
         target.screenshotURLs = screenshotURLs
         target.genre = genre.trimmed
         target.developer = developer.trimmed
         target.appDescription = appDescription.trimmed
+        target.publisher = publisher.trimmed
+        target.releaseDate = releaseDate
+        target.wikidataID = wikidataID
         if linkedApp != nil { target.mediaCheckedAt = .now }
         if coverChanged { GamePalette.invalidate(target) }
         try? context.save()

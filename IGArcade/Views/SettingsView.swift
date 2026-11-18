@@ -283,7 +283,7 @@ struct SettingsView: View {
         } header: {
             Text("Media and storage")
         } footer: {
-            Text("Automatic media fills in description, screenshots, artwork and the App Store preview video for games with an app ID. To replace a game's artwork or video, open the game and tap Edit.")
+            Text("Automatic media fills in release date, genre, developer, publisher and description from Wikipedia for every game, plus App Store screenshots and preview video for games with an app ID. Only game names and app IDs are sent. To replace a game's artwork or video, open the game and tap Edit.")
         }
     }
 
@@ -398,11 +398,8 @@ struct SettingsView: View {
     }
 
     private func refreshAllMedia() async {
-        let targets = games.filter { !$0.bundleID.trimmed.isEmpty }
-        guard !targets.isEmpty else {
-            message = "No games have an app ID yet. Link games to the App Store in Edit first."
-            return
-        }
+        let targets = games
+        guard !targets.isEmpty else { return }
         refreshProgress = (0, targets.count)
         for (index, game) in targets.enumerated() {
             await MediaFetcher.refresh(game, force: true)
