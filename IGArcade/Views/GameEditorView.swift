@@ -39,6 +39,7 @@ struct GameEditorView: View {
     @State private var pickedID: String?
     @State private var showCoverPhotos = false
     @State private var showBackdropPhotos = false
+    @State private var findArtwork: ArtworkPickerView.Target?
     @State private var isLoadingInfo = false
     @State private var infoMessage: String?
     @State private var screenshotURLs: [String]
@@ -167,6 +168,12 @@ struct GameEditorView: View {
             .sheet(isPresented: $showInfoSearch) {
                 GameInfoSearchView(initialQuery: name.trimmed.isEmpty ? searchTerm : name.trimmed) { candidate in
                     loadInfo(candidate)
+                }
+            }
+            .sheet(item: $findArtwork) { target in
+                ArtworkPickerView(name: name.trimmed.isEmpty ? searchTerm : name.trimmed,
+                                  platform: platform, target: target) { data in
+                    storeImage(data, into: target == .cover ? .cover : .backdrop)
                 }
             }
             .sheet(isPresented: $showInstalledApps) {
@@ -801,6 +808,7 @@ struct GameEditorView: View {
             HStack {
                 Spacer()
                 imageMenu(hasImage: coverData != nil,
+                          online: { findArtwork = .cover },
                           photos: { showCoverPhotos = true },
                           files: { importTarget = .cover },
                           remove: { coverData = nil }) {
@@ -809,6 +817,9 @@ struct GameEditorView: View {
                 Spacer()
             }
             .listRowBackground(Color.clear)
+            Button { findArtwork = .cover } label: {
+                Label("Find online", systemImage: "sparkle.magnifyingglass")
+            }
             PhotosPicker(selection: $coverItem, matching: .images) {
                 Label("Choose from Photos", systemImage: "photo.on.rectangle")
             }
@@ -830,6 +841,7 @@ struct GameEditorView: View {
             HStack {
                 Spacer()
                 imageMenu(hasImage: backdropData != nil,
+                          online: { findArtwork = .background },
                           photos: { showBackdropPhotos = true },
                           files: { importTarget = .backdrop },
                           remove: { backdropData = nil }) {
@@ -838,6 +850,9 @@ struct GameEditorView: View {
                 Spacer()
             }
             .listRowBackground(Color.clear)
+            Button { findArtwork = .background } label: {
+                Label("Find online", systemImage: "sparkle.magnifyingglass")
+            }
             PhotosPicker(selection: $backdropItem, matching: .images) {
                 Label("Choose from Photos", systemImage: "photo.on.rectangle")
             }
@@ -858,11 +873,13 @@ struct GameEditorView: View {
 
     /// Tap an artwork image to replace or remove it right there.
     private func imageMenu<Content: View>(hasImage: Bool,
+                                          online: @escaping () -> Void,
                                           photos: @escaping () -> Void,
                                           files: @escaping () -> Void,
                                           remove: @escaping () -> Void,
                                           @ViewBuilder label: () -> Content) -> some View {
         Menu {
+            Button(action: online) { Label("Find online", systemImage: "sparkle.magnifyingglass") }
             Button(action: photos) { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
             Button(action: files) { Label("Choose from Files", systemImage: "folder") }
             if hasImage {

@@ -94,7 +94,7 @@ enum SteamSource {
 /// Libretro's free thumbnail collection: box art and in-game shots for retro consoles (NES to PS2).
 /// Works when the game's platform is set and its name matches the cartridge/disc name.
 enum RetroSource {
-    private static let systems: [String: String] = [
+    static let systems: [String: String] = [
         "nes": "Nintendo - Nintendo Entertainment System",
         "snes": "Nintendo - Super Nintendo Entertainment System",
         "super nintendo": "Nintendo - Super Nintendo Entertainment System",
@@ -135,7 +135,7 @@ enum RetroSource {
     }
 
     /// Libretro replaces these characters in file names with "_".
-    private static func safeName(_ name: String) -> String {
+    static func safeName(_ name: String) -> String {
         var result = name
         for character in ["&", "*", "/", ":", "`", "<", ">", "?", "\\", "|", "\""] {
             result = result.replacingOccurrences(of: character, with: "_")
