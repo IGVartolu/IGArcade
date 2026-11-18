@@ -62,6 +62,9 @@ struct SplitListView: View {
                 }
                 .padding(8)
             }
+            // New list (tab, folder, platform, search): start a fresh scroll view at the selected game.
+            .id(games.map(\.uuid))
+            .onAppear { proxy.scrollTo(selectedIndex, anchor: .center) }
             .onChange(of: selectedIndex) { _, newValue in
                 withAnimation(.snappy) { proxy.scrollTo(newValue, anchor: .center) }
             }

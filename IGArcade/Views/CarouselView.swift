@@ -181,6 +181,8 @@ struct CarouselView: View {
                 .frame(height: tileHeight * 1.12)
                 .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selectedIndex)
             }
+            // New list (tab, folder, platform, search): start a fresh scroll view at the selected game.
+            .id(games.map(\.uuid))
             .onAppear { proxy.scrollTo(selectedIndex, anchor: .center) }
             .onChange(of: selectedIndex) { _, newValue in
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {

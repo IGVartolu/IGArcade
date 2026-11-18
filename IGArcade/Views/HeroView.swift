@@ -58,6 +58,8 @@ struct HeroView: View {
                 }
                 .padding(.vertical, 12)
             }
+            // New list (tab, folder, platform, search): start a fresh scroll view at the selected game.
+            .id(allGames.map(\.uuid))
             .onChange(of: row) { _, newValue in
                 withAnimation(.snappy) {
                     if newValue == 0 {

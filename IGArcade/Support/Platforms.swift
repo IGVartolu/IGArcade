@@ -26,6 +26,11 @@ enum Platforms {
         name.trimmed.lowercased()
     }
 
+    /// Which filter chip a platform falls under. Xbox 360 games are shown under the Xbox chip.
+    static func group(_ name: String) -> String {
+        key(name) == "xbox 360" ? "Xbox" : name.trimmed
+    }
+
     /// One family per brand, but every console its own shade and icon,
     /// so for example Xbox 360 and the original Xbox are easy to tell apart.
     static func style(for name: String) -> Style {
@@ -39,7 +44,7 @@ enum Platforms {
 
         switch n {
         // Xbox family: greens from bright to near-black
-        case "xbox 360": return make(0.24, 0.85, 0.62, "circle.circle.fill", "360")
+        case "xbox 360": return make(0.30, 0.6, 0.38, "logo.xbox", "360")
         case "xbox one": return make(0.33, 0.85, 0.45, "logo.xbox", "One")
         case "xbox series x|s", "xbox series x", "xbox series s", "xbox series": return make(0.36, 0.7, 0.3, "square.stack.3d.up.fill", "Series")
         case "xbox": return make(0.30, 0.55, 0.28, "logo.xbox", "Xbox")

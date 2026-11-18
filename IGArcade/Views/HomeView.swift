@@ -84,7 +84,7 @@ struct HomeView: View {
         case .folder(let id):
             return allGames.filter { $0.folderIDs.contains(id) }
         case .platform(let name):
-            return allGames.filter { Platforms.key($0.platform) == Platforms.key(name) }
+            return allGames.filter { Platforms.key(Platforms.group($0.platform)) == Platforms.key(name) }
         }
     }
 
@@ -92,7 +92,7 @@ struct HomeView: View {
     private var platforms: [String] {
         var counts: [String: (name: String, count: Int)] = [:]
         for game in allGames {
-            let name = game.platform.trimmed
+            let name = Platforms.group(game.platform)
             guard !name.isEmpty else { continue }
             let key = Platforms.key(name)
             counts[key] = (counts[key]?.name ?? name, (counts[key]?.count ?? 0) + 1)
@@ -158,7 +158,6 @@ struct HomeView: View {
         .environment(\.platformLogos, logoImages)
         .tint(GamePalette.colors(for: focusedGame).first ?? Theme.accent)
         .environment(\.artworkTint, GamePalette.buttonColor(for: focusedGame))
-        .animation(.easeInOut(duration: 0.4), value: focusedGame?.uuid)
         .sheet(item: $sheet) { item in
             Group {
                 switch item {

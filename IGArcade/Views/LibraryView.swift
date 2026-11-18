@@ -131,6 +131,8 @@ struct LibraryView: View {
                     .padding(16)
                     .animation(.snappy, value: selectedIndex)
                 }
+                // New list (tab, folder, platform, search): start a fresh scroll view at the selected game.
+                .id(list.map(\.uuid))
                 .onChange(of: selectedIndex) { _, newValue in
                     guard controller.isConnected else { return }
                     withAnimation(.snappy) { proxy.scrollTo(newValue, anchor: .center) }
