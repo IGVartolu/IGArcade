@@ -7,7 +7,7 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @EnvironmentObject private var controller: ControllerManager
 
-    @Query(sort: \Game.createdAt) private var games: [Game]
+    @Query(sort: Game.librarySort) private var games: [Game]
 
     @AppStorage(AppSettings.layoutMode) private var layoutRaw = LayoutMode.carousel.rawValue
     @AppStorage(AppSettings.backgroundStyle) private var backgroundRaw = BackgroundStyle.screenshot.rawValue

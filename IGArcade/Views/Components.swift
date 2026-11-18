@@ -108,6 +108,29 @@ struct GameActions {
     let toggleFavorite: (Game) -> Void
     /// Plays the game's trailer full screen.
     let trailer: (Game) -> Void
+    /// Moves a dragged game (by ID) onto another game's position in All Games.
+    let move: (String, Game) -> Void
+}
+
+extension View {
+    /// Hold a cover until it lifts, then drop it on another cover to swap places in All Games.
+    @ViewBuilder
+    func reorderable(_ game: Game, enabled: Bool, actions: GameActions) -> some View {
+        if enabled {
+            self
+                .draggable(game.uuid.uuidString) {
+                    CoverTile(game: game, isSelected: true, cornerRadius: 14)
+                        .frame(width: 96, height: 128)
+                }
+                .dropDestination(for: String.self) { items, _ in
+                    guard let id = items.first, id != game.uuid.uuidString else { return false }
+                    actions.move(id, game)
+                    return true
+                }
+        } else {
+            self
+        }
+    }
 }
 
 /// "Trailer" button shown next to Play when a game has a video.

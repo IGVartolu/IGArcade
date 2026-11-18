@@ -7,6 +7,7 @@ struct SplitListView: View {
     @Binding var focused: Game?
     let isActive: Bool
     let actions: GameActions
+    var canReorder: Bool = false
 
     @EnvironmentObject private var controller: ControllerManager
     @State private var selectedIndex = 0
@@ -54,6 +55,7 @@ struct SplitListView: View {
                                 }
                             }
                             .gameContextMenu(game, actions)
+                            .reorderable(game, enabled: canReorder, actions: actions)
                     }
                 }
                 .padding(8)

@@ -10,6 +10,7 @@ struct CarouselView: View {
     let actions: GameActions
     var bannerMode: Bool = false
     var previews: Bool = true
+    var canReorder: Bool = false
 
     @EnvironmentObject private var controller: ControllerManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -171,6 +172,7 @@ struct CarouselView: View {
                                 }
                             }
                             .gameContextMenu(game, actions)
+                            .reorderable(game, enabled: canReorder, actions: actions)
                     }
                 }
                 .padding(.horizontal, max(0, (width - tileWidth) / 2))

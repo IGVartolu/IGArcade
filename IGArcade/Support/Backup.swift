@@ -27,6 +27,7 @@ struct BackupFile: Codable {
         var ratingCount: Int?
         var ageRating: String?
         var previewVideoURL: String?
+        var sortOrder: Int?
     }
 
     var app = "IG Arcade"
@@ -55,7 +56,8 @@ enum BackupService {
                                   isFavorite: game.isFavorite, platform: game.platform, appStoreID: game.appStoreID,
                                   screenshotURLs: game.screenshotURLs, developer: game.developer, genre: game.genre,
                                   appDescription: game.appDescription, rating: game.rating, ratingCount: game.ratingCount,
-                                  ageRating: game.ageRating, previewVideoURL: game.previewVideoURL)
+                                  ageRating: game.ageRating, previewVideoURL: game.previewVideoURL,
+                                  sortOrder: game.sortOrder)
         }
         let file = BackupFile(exportedAt: .now, settings: settings, games: records)
         let encoder = JSONEncoder()
@@ -111,6 +113,7 @@ enum BackupService {
             game.ratingCount = record.ratingCount ?? game.ratingCount
             game.ageRating = record.ageRating ?? game.ageRating
             game.previewVideoURL = record.previewVideoURL ?? game.previewVideoURL
+            game.sortOrder = record.sortOrder ?? game.sortOrder
         }
         try? context.save()
 

@@ -20,6 +20,8 @@ final class Game {
     var playCount: Int = 0
 
     var isFavorite: Bool = false
+    /// Position in All Games; set by dragging. New games go to the end.
+    var sortOrder: Int = 0
     /// Free text, e.g. "iOS", "Nintendo DS", "Cloud".
     var platform: String = ""
 
@@ -54,7 +56,12 @@ final class Game {
         self.coverData = coverData
         self.backdropData = backdropData
         self.createdAt = Date()
+        // Larger than any dragged position (0, 1, 2…), so new games appear last.
+        self.sortOrder = Int(Date().timeIntervalSince1970)
     }
+
+    /// All Games order: your dragged order, then date added.
+    static let librarySort = [SortDescriptor(\Game.sortOrder), SortDescriptor(\Game.createdAt)]
 
     /// Downsampled and cached; safe to call while scrolling.
     var coverImage: UIImage? {

@@ -12,6 +12,9 @@ struct LibraryView: View {
 
     @EnvironmentObject private var controller: ControllerManager
     @State private var search = ""
+
+    /// Dragging only in All Games without a search, where the order is yours.
+    private var canReorder: Bool { tab == .all && search.trimmed.isEmpty }
     @State private var selectedIndex = 0
     @State private var columns = 4
 
@@ -120,6 +123,7 @@ struct LibraryView: View {
                                 actions.open(game)
                             }
                             .gameContextMenu(game, actions)
+                            .reorderable(game, enabled: canReorder, actions: actions)
                         }
                     }
                     .padding(16)

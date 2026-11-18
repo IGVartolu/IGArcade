@@ -22,7 +22,7 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var controller: ControllerManager
 
-    @Query(sort: \Game.createdAt) private var allGames: [Game]
+    @Query(sort: Game.librarySort) private var allGames: [Game]
 
     @AppStorage(AppSettings.layoutMode) private var layoutRaw = LayoutMode.carousel.rawValue
     @AppStorage(AppSettings.showControllerHints) private var showHints = true
@@ -141,8 +141,25 @@ struct HomeView: View {
                 game.isFavorite.toggle()
                 try? context.save()
             },
-            trailer: { trailerGame = $0 }
+            trailer: { trailerGame = $0 },
+            move: move
         )
+    }
+
+    /// Drops the dragged game on the target's spot in All Games and saves the new order.
+    private func move(_ draggedID: String, onto target: Game) {
+        var ordered = allGames
+        guard let from = ordered.firstIndex(where: { $0.uuid.uuidString == draggedID }),
+              let to = ordered.firstIndex(where: { $0.uuid == target.uuid }),
+              from != to else { return }
+        let dragged = ordered.remove(at: from)
+        ordered.insert(dragged, at: to)
+        withAnimation(.snappy) {
+            for (index, game) in ordered.enumerated() where game.sortOrder != index {
+                game.sortOrder = index
+            }
+        }
+        try? context.save()
     }
 
     @ViewBuilder
@@ -159,7 +176,8 @@ struct HomeView: View {
                     EmptyStateView(tab: tab) { sheet = .add }
                 } else {
                     CarouselView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions,
-                                 bannerMode: bannerMode, previews: previewsAllowed && detailGame == nil)
+                                 bannerMode: bannerMode, previews: previewsAllowed && detailGame == nil,
+                                 canReorder: tab == .all)
                 }
             case .library:
                 LibraryView(allGames: allGames, tab: $tab, showSidebar: sizeClass != .compact,
@@ -170,7 +188,8 @@ struct HomeView: View {
                 if tabGames.isEmpty {
                     EmptyStateView(tab: tab) { sheet = .add }
                 } else {
-                    SplitListView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions)
+                    SplitListView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions,
+                                  canReorder: tab == .all)
                 }
             }
         }
