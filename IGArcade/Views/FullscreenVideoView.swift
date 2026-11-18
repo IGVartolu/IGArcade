@@ -4,6 +4,7 @@ import AVFoundation
 /// Plays a game's preview video full screen. Tap to show or hide the controls.
 /// Controller: A pauses or plays, B closes.
 struct FullscreenVideoView: View {
+    @Environment(\.uiScale) private var ui
     let game: Game
     let onPlayGame: (Game) -> Void
     /// Keep the video running after closing (the detail screen's banner keeps showing it).
@@ -67,7 +68,7 @@ struct FullscreenVideoView: View {
 
             Button(action: togglePause) {
                 Image(systemName: paused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.system(size: (34) * ui, weight: .bold))
                     .frame(width: 84, height: 84)
             }
             .buttonStyle(.glass)
@@ -79,7 +80,7 @@ struct FullscreenVideoView: View {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(game.name)
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .font(.system(size: (32) * ui, weight: .bold, design: .rounded))
                     if !game.platform.trimmed.isEmpty {
                         Text(game.platform).foregroundStyle(.secondary)
                     }

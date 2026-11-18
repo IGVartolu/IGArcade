@@ -3,6 +3,7 @@ import SwiftData
 
 /// Layout B: sidebar with sections, a search field and a dense cover grid.
 struct LibraryView: View {
+    @Environment(\.uiScale) private var ui
     let allGames: [Game]
     @Binding var tab: HomeTab
     let showSidebar: Bool
@@ -103,7 +104,7 @@ struct LibraryView: View {
 
     private func grid(_ list: [Game]) -> some View {
         GeometryReader { geo in
-            let count = max(2, Int((geo.size.width - 32) / 150))
+            let count = max(2, Int((geo.size.width - 32) / (150 * ui)))
 
             ScrollViewReader { proxy in
                 ScrollView {

@@ -3,6 +3,7 @@ import SwiftData
 
 /// Layout C: a big "continue playing" banner with horizontal shelves below.
 struct HeroView: View {
+    @Environment(\.uiScale) private var ui
     let allGames: [Game]
     @Binding var focused: Game?
     let isActive: Bool
@@ -101,7 +102,7 @@ struct HeroView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.tint)
                     Text(game.name)
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.system(size: (34) * ui, weight: .bold, design: .rounded))
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
                     Text(game.playSummary)
@@ -126,12 +127,12 @@ struct HeroView: View {
                 Spacer(minLength: 0)
                 if sizeClass != .compact {
                     CoverTile(game: game, isSelected: false)
-                        .frame(width: 150, height: 200)
+                        .frame(width: 150 * ui, height: 200 * ui)
                 }
             }
             .padding(24)
         }
-        .frame(height: sizeClass == .compact ? 240 : 290)
+        .frame(height: (sizeClass == .compact ? 240 : 290) * ui)
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(
@@ -159,12 +160,12 @@ struct HeroView: View {
                             let selected = controller.isConnected && row == rowNumber && column == index
                             VStack(alignment: .leading, spacing: 6) {
                                 CoverTile(game: game, isSelected: selected, cornerRadius: 16)
-                                    .frame(width: 120, height: 160)
+                                    .frame(width: 120 * ui, height: 160 * ui)
                                     .scaleEffect(selected ? 1.05 : 1.0)
                                 Text(game.name)
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
-                                    .frame(width: 120, alignment: .leading)
+                                    .frame(width: 120 * ui, alignment: .leading)
                             }
                             .id(index)
                             .onTapGesture { actions.open(game) }

@@ -71,11 +71,11 @@ final class Game {
 
     /// Downsampled and cached; safe to call while scrolling.
     var coverImage: UIImage? {
-        MediaStore.image(data: coverData, key: "\(uuid.uuidString)-cover", maxPixel: 700)
+        MediaStore.image(data: coverData, key: "\(uuid.uuidString)-cover", maxPixel: 1000)
     }
 
     var backdropImage: UIImage? {
-        MediaStore.image(data: backdropData, key: "\(uuid.uuidString)-backdrop", maxPixel: 1600)
+        MediaStore.image(data: backdropData, key: "\(uuid.uuidString)-backdrop", maxPixel: 2560)
     }
 
     /// Own video first, then the App Store preview.

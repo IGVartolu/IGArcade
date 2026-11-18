@@ -265,7 +265,7 @@ struct GameEditorView: View {
                 coverData = ImageProcessor.coverData(from: data)
             }
             if needsBackdrop, let data = await AppStoreSearch.download(app.bestScreenshot) {
-                backdropData = ImageProcessor.coverData(from: data, maxDimension: 1600)
+                backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
             }
             if let video = await AppStoreSearch.previewVideoURL(appID: app.trackId) {
                 previewVideoURL = video
@@ -558,7 +558,7 @@ struct GameEditorView: View {
         case .cover:
             if let processed = ImageProcessor.coverData(from: data) { coverData = processed }
         case .backdrop:
-            if let processed = ImageProcessor.coverData(from: data, maxDimension: 1600) { backdropData = processed }
+            if let processed = ImageProcessor.coverData(from: data, maxDimension: 2560) { backdropData = processed }
         case .video, .ipa:
             break
         }

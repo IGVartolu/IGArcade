@@ -30,6 +30,19 @@ enum AppSettings {
     static var isLowPower: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
 }
 
+private struct UIScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1
+}
+
+extension EnvironmentValues {
+    /// How big the interface is drawn: 1 on a standard iPad, larger on an external display,
+    /// smaller in a small Stage Manager window.
+    var uiScale: CGFloat {
+        get { self[UIScaleKey.self] }
+        set { self[UIScaleKey.self] = newValue }
+    }
+}
+
 private struct ArtworkTintKey: EnvironmentKey {
     static let defaultValue: Color = Theme.accent
 }

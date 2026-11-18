@@ -19,6 +19,7 @@ enum ActiveSheet: Identifiable {
 }
 
 struct HomeView: View {
+    @Environment(\.uiScale) private var ui
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -392,7 +393,7 @@ struct HomeView: View {
                 .font(.title2)
                 .foregroundStyle(.tint)
             Text("IG ARCADE")
-                .font(.system(size: 24, weight: .black, design: .rounded))
+                .font(.system(size: (24) * ui, weight: .black, design: .rounded))
                 .tracking(1.5)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -425,8 +426,8 @@ struct HomeView: View {
                 }
             } label: {
                 Image(systemName: layout.icon)
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 30, height: 30)
+                    .font(.system(size: (17) * ui, weight: .semibold))
+                    .frame(width: 30 * ui, height: 30 * ui)
             }
             .menuStyle(.button)
             .buttonStyle(.glass)

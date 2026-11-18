@@ -48,8 +48,8 @@ final class PreviewPlayer: ObservableObject {
 
         let item = AVPlayerItem(asset: AVURLAsset(url: url))
         // Previews sit behind the UI, so 720p is plenty and saves data and decoding power.
-        item.preferredPeakBitRate = 3_000_000
-        item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
+        item.preferredPeakBitRate = 6_000_000
+        item.preferredMaximumResolution = CGSize(width: 1920, height: 1080)
         // Start as soon as anything is decoded: local files immediately, streams with a short buffer.
         item.preferredForwardBufferDuration = url.isFileURL ? 0 : 2
         player.automaticallyWaitsToMinimizeStalling = !url.isFileURL

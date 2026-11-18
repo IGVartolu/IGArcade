@@ -21,14 +21,16 @@ struct IGArcadeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                HomeView()
-                    .environmentObject(controller)
+            ScaledWindow {
+                ZStack {
+                    HomeView()
+                        .environmentObject(controller)
 
-                if showBoot && bootAnimation {
-                    BootView { showBoot = false }
-                        .transition(.opacity)
-                        .zIndex(1)
+                    if showBoot && bootAnimation {
+                        BootView { showBoot = false }
+                            .transition(.opacity)
+                            .zIndex(1)
+                    }
                 }
             }
             .preferredColorScheme(.dark)

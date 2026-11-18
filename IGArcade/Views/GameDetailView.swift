@@ -3,6 +3,7 @@ import SwiftData
 
 /// Full-screen page for one game: preview, artwork, info, stats and screenshots.
 struct GameDetailView: View {
+    @Environment(\.uiScale) private var ui
     let game: Game
     let actions: GameActions
 
@@ -40,7 +41,7 @@ struct GameDetailView: View {
             let compact = sizeClass == .compact || geo.size.width < 600
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    hero(height: max(380, min(geo.size.height * 0.62, 640)), compact: compact)
+                    hero(height: max(380, min(geo.size.height * 0.62, 640 * ui)), compact: compact)
                     VStack(alignment: .leading, spacing: 32) {
                         stats
                         if !game.screenshotURLs.isEmpty { gallery(compact: compact) }
@@ -106,12 +107,12 @@ struct GameDetailView: View {
 
             HStack(alignment: .bottom, spacing: compact ? 16 : 28) {
                 CoverTile(game: game, isSelected: false, cornerRadius: compact ? 16 : 24)
-                    .frame(width: compact ? 110 : 190, height: compact ? 147 : 253)
+                    .frame(width: (compact ? 110 : 190) * ui, height: (compact ? 147 : 253) * ui)
 
                 VStack(alignment: .leading, spacing: 10) {
                     badges
                     Text(game.name)
-                        .font(.system(size: compact ? 30 : 46, weight: .bold, design: .rounded))
+                        .font(.system(size: (compact ? 30 : 46) * ui, weight: .bold, design: .rounded))
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
                     if !metaLine.isEmpty {

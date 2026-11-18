@@ -4,6 +4,7 @@ import SwiftData
 /// Layout A: console-style row of covers. The selected cover is enlarged and centred.
 /// In banner mode the selected game's video plays in a wide band above the covers.
 struct CarouselView: View {
+    @Environment(\.uiScale) private var ui
     let games: [Game]
     @Binding var focused: Game?
     let isActive: Bool
@@ -46,7 +47,7 @@ struct CarouselView: View {
     // MARK: - Full background (video behind everything)
 
     private func backgroundLayout(size: CGSize) -> some View {
-        let tileHeight = max(120, min(size.height * 0.55, 440))
+        let tileHeight = max(120, min(size.height * 0.55, 440 * ui))
 
         return VStack(spacing: 14) {
             Spacer(minLength: 0)
@@ -54,7 +55,7 @@ struct CarouselView: View {
             if let game = games[safe: selectedIndex] {
                 VStack(spacing: 6) {
                     Text(game.name)
-                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .font(.system(size: (30) * ui, weight: .bold, design: .rounded))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Text(game.playSummary)
@@ -74,7 +75,7 @@ struct CarouselView: View {
     private func bannerLayout(size: CGSize) -> some View {
         let horizontalPadding: CGFloat = size.width > 700 ? 28 : 16
         let bannerHeight = max(200, size.height * 0.58)
-        let tileHeight = max(100, min(size.height * 0.30, 300))
+        let tileHeight = max(100, min(size.height * 0.30, 300 * ui))
 
         return VStack(spacing: 12) {
             if let game = games[safe: selectedIndex] {
@@ -116,7 +117,7 @@ struct CarouselView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(game.name)
-                    .font(.system(size: height > 360 ? 40 : 28, weight: .bold, design: .rounded))
+                    .font(.system(size: (height > 360 ? 40 : 28) * ui, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text([game.platform, game.playSummary].map(\.trimmed).filter { !$0.isEmpty }.joined(separator: " · "))

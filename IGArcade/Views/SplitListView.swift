@@ -3,6 +3,7 @@ import SwiftData
 
 /// Layout D: handheld-console style list on the left, large detail panel on the right.
 struct SplitListView: View {
+    @Environment(\.uiScale) private var ui
     let games: [Game]
     @Binding var focused: Game?
     let isActive: Bool
@@ -17,9 +18,9 @@ struct SplitListView: View {
         GeometryReader { geo in
             if geo.size.width > 600 {
                 HStack(spacing: 20) {
-                    list.frame(width: min(geo.size.width * 0.42, 420))
+                    list.frame(width: min(geo.size.width * 0.42, 420 * ui))
                     if let game = games[safe: selectedIndex] {
-                        detail(game, coverHeight: min(geo.size.height * 0.55, 340))
+                        detail(game, coverHeight: min(geo.size.height * 0.55, 340 * ui))
                     }
                 }
                 .padding(.horizontal, 20)
@@ -103,7 +104,7 @@ struct SplitListView: View {
                 .id(game.persistentModelID)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             Text(game.name)
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: (30) * ui, weight: .bold, design: .rounded))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)

@@ -112,7 +112,7 @@ enum MediaFetcher {
                 GamePalette.invalidate(game)
             }
             if game.backdropData == nil, let data = await AppStoreSearch.download(app.bestScreenshot) {
-                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 1600)
+                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
             }
         }
         if game.previewVideoURL.isEmpty, game.appStoreID > 0,

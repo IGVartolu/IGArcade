@@ -189,6 +189,7 @@ extension View {
 
 /// Small round glass button used next to Play.
 struct GlassIconButton: View {
+    @Environment(\.uiScale) private var ui
     let symbol: String
     let label: String
     let action: () -> Void
@@ -196,8 +197,8 @@ struct GlassIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 30, height: 30)
+                .font(.system(size: (17) * ui, weight: .semibold))
+                .frame(width: 30 * ui, height: 30 * ui)
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
@@ -206,6 +207,7 @@ struct GlassIconButton: View {
 }
 
 struct CoverTile: View {
+    @Environment(\.uiScale) private var ui
     let game: Game
     let isSelected: Bool
     var cornerRadius: CGFloat = 22
@@ -247,7 +249,7 @@ struct CoverTile: View {
                 } else {
                     VStack(spacing: 10) {
                         Image(systemName: "gamecontroller.fill")
-                            .font(.system(size: 34))
+                            .font(.system(size: 34 * ui))
                         Text(game.name)
                             .font(.headline)
                             .multilineTextAlignment(.center)
@@ -296,13 +298,14 @@ struct ControllerHintBar: View {
 }
 
 struct EmptyStateView: View {
+    @Environment(\.uiScale) private var ui
     let tab: HomeTab
     let onAdd: () -> Void
 
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: tab == .all ? "gamecontroller" : (tab == .favorites ? "heart" : "clock.arrow.circlepath"))
-                .font(.system(size: 64, weight: .light))
+                .font(.system(size: (64) * ui, weight: .light))
                 .foregroundStyle(Theme.accentGradient)
             Text(tab == .all ? "No games yet" : (tab == .favorites ? "No favourites yet" : "Nothing played yet"))
                 .font(.title2.bold())

@@ -103,6 +103,7 @@ struct FilterBar: View {
 
 /// Shown when a folder, platform or search has no games.
 struct FilterEmptyView: View {
+    @Environment(\.uiScale) private var ui
     let title: String
     let message: String
     let actionTitle: String?
@@ -111,7 +112,7 @@ struct FilterEmptyView: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "line.3.horizontal.decrease.circle")
-                .font(.system(size: 54, weight: .light))
+                .font(.system(size: (54) * ui, weight: .light))
                 .foregroundStyle(.tint)
             Text(title).font(.title2.bold())
             Text(message)
