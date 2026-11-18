@@ -61,6 +61,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.autoMedia) private var autoMedia = true
     @AppStorage(AppSettings.directLaunch) private var directLaunch = true
     @AppStorage(AppSettings.showControllerHints) private var showHints = true
+    @AppStorage(AppSettings.detailLayout) private var detailLayoutRaw = DetailLayout.hero.rawValue
 
     @State private var page: SettingsPage? = .appearance
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -208,6 +209,19 @@ struct SettingsView: View {
                 Text("Look")
             } footer: {
                 Text("Background: the game's screenshot, colours from its cover, or a neon grid. Video position applies to the Console carousel.")
+            }
+
+            Section {
+                Picker("Game page", selection: $detailLayoutRaw) {
+                    ForEach(DetailLayout.allCases) { option in
+                        Text(option.title).tag(option.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Game page")
+            } footer: {
+                Text("How a game looks when you tap ⓘ. Hero: big artwork, scroll for more. Theatre: large trailer player on top. Tabs: Overview, Trailer, Screenshots and Stats. Panel: full-screen artwork with an info panel on the right. Your choice is remembered.")
             }
         }
     }

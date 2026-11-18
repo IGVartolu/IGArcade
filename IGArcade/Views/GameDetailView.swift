@@ -23,6 +23,15 @@ struct GameDetailView: View {
     @State private var isRefreshing = false
     @State private var viewer: GalleryIndex?
     @State private var showFullscreen = false
+    @AppStorage(AppSettings.detailLayout) private var layoutRaw = DetailLayout.hero.rawValue
+    @State private var detailTab: DetailTab = .overview
+
+    private var layout: DetailLayout { DetailLayout(rawValue: layoutRaw) ?? .hero }
+
+    private enum DetailTab: String, CaseIterable, Identifiable {
+        case overview = "Overview", trailer = "Trailer", screenshots = "Screenshots", stats = "Stats"
+        var id: String { rawValue }
+    }
 
     struct GalleryIndex: Identifiable {
         let id: Int
@@ -39,20 +48,12 @@ struct GameDetailView: View {
     private var content: some View {
         GeometryReader { geo in
             let compact = sizeClass == .compact || geo.size.width < 600
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    hero(height: max(380, min(geo.size.height * 0.62, 640 * ui)), compact: compact)
-                    VStack(alignment: .leading, spacing: 32) {
-                        stats
-                        if !game.screenshotURLs.isEmpty { gallery(compact: compact) }
-                        about
-                        infoCard
-                    }
-                    .padding(.horizontal, compact ? 16 : 32)
-                }
-                .padding(.bottom, 48)
+            switch layout {
+            case .hero: heroLayout(geo: geo, compact: compact)
+            case .theatre: theatreLayout(geo: geo, compact: compact)
+            case .tabs: tabsLayout(geo: geo, compact: compact)
+            case .panel: panelLayout(geo: geo, compact: compact)
             }
-            .ignoresSafeArea(edges: .top)
         }
         .background(Theme.backgroundBottom.ignoresSafeArea())
         .overlay(alignment: .topLeading) {
@@ -81,6 +82,10 @@ struct GameDetailView: View {
             guard finished == game.uuid, playingTrailer else { return }
             withAnimation(.easeInOut(duration: 0.5)) { playingTrailer = false }
         }
+        // Tabs layout: the Trailer tab plays the trailer, leaving it stops it.
+        .onChange(of: detailTab) { _, tab in
+            withAnimation(.easeInOut(duration: 0.3)) { playingTrailer = tab == .trailer && game.videoURL != nil }
+        }
         .task {
             guard autoMedia else { return }
             isRefreshing = true
@@ -90,6 +95,322 @@ struct GameDetailView: View {
         .onReceive(controller.events) { handle($0) }
         .tint(GamePalette.colors(for: game).first ?? Theme.accent)
         .environment(\.artworkTint, GamePalette.buttonColor(for: game))
+    }
+
+    // MARK: - A: Cinematic hero (scrolls)
+
+    private func heroLayout(geo: GeometryProxy, compact: Bool) -> some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    hero(height: max(380, min(geo.size.height * 0.62, 640 * ui)), compact: compact)
+                    VStack(alignment: .leading, spacing: 32) {
+                        stats
+                        if !game.screenshotURLs.isEmpty { gallery(compact: compact) }
+                        about
+                        infoCard
+                    }
+                    .padding(.horizontal, compact ? 16 : 32)
+                }
+                .padding(.bottom, 48)
+            }
+            .ignoresSafeArea(edges: .top)
+    }
+
+    // MARK: - Shared pieces
+
+    private func actionButtons(includeTrailer: Bool) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                actions.launch(game)
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.headline)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(GamePalette.buttonColor(for: game))
+            GlassIconButton(symbol: game.isFavorite ? "heart.fill" : "heart",
+                            label: game.isFavorite ? "Remove from Favourites" : "Add to Favourites") {
+                actions.toggleFavorite(game)
+            }
+            .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
+            if includeTrailer {
+                trailerToggle
+            }
+            GlassIconButton(symbol: "pencil", label: "Edit") { showEditor = true }
+        }
+    }
+
+    /// Trailer / Banner switch, plus full screen while the trailer plays.
+    @ViewBuilder
+    private var trailerToggle: some View {
+        if game.videoURL != nil {
+            Button {
+                withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
+            } label: {
+                Label(playingTrailer ? "Banner" : "Trailer",
+                      systemImage: playingTrailer ? "photo.fill" : "play.rectangle.fill")
+                    .font(.headline)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(FrostedButtonStyle())
+            if playingTrailer {
+                GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
+                    showFullscreen = true
+                }
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+    }
+
+    /// Background image, or the trailer while it plays (once, then back to the image).
+    private var stage: some View {
+        ArcadeBackground(game: game, style: .screenshot,
+                         previews: playingTrailer,
+                         effects: false,
+                         intensity: AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion),
+                         loopVideo: false)
+    }
+
+    /// Big round play/stop button in the middle of a trailer frame.
+    @ViewBuilder
+    private var stageButton: some View {
+        if game.videoURL != nil {
+            Button {
+                withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
+            } label: {
+                Image(systemName: playingTrailer ? "stop.fill" : "play.fill")
+                    .font(.system(size: 30 * ui, weight: .bold))
+                    .frame(width: 76 * ui, height: 76 * ui)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .opacity(playingTrailer ? 0.55 : 1)
+            .accessibilityLabel(playingTrailer ? "Stop trailer" : "Play trailer")
+        }
+    }
+
+    private var sections: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            stats
+            if !game.screenshotURLs.isEmpty { gallery(compact: false) }
+            about
+            infoCard
+        }
+    }
+
+    // MARK: - B: Trailer theatre
+
+    private func theatreLayout(geo: GeometryProxy, compact: Bool) -> some View {
+        let pad: CGFloat = compact ? 16 : 32
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ZStack {
+                    stage
+                    stageButton
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if playingTrailer {
+                        GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
+                            showFullscreen = true
+                        }
+                        .padding(14)
+                    }
+                }
+                .frame(height: max(260, geo.size.height * 0.55))
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.12)) }
+                .padding(.horizontal, pad)
+                .padding(.top, 64)
+
+                HStack(alignment: .top, spacing: 20) {
+                    CoverTile(game: game, isSelected: false, cornerRadius: 16)
+                        .frame(width: (compact ? 84 : 130) * ui, height: (compact ? 112 : 173) * ui)
+                    VStack(alignment: .leading, spacing: 8) {
+                        badges
+                        Text(game.name)
+                            .font(.system(size: (compact ? 26 : 36) * ui, weight: .bold, design: .rounded))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
+                        if !metaLine.isEmpty {
+                            Text(metaLine).font(.headline).foregroundStyle(.secondary)
+                        }
+                        if game.rating > 0 { ratingView }
+                        if !game.appDescription.isEmpty {
+                            Text(game.appDescription)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                        }
+                        actionButtons(includeTrailer: false)
+                            .padding(.top, 4)
+                    }
+                }
+                .padding(.horizontal, pad)
+
+                sections
+                    .padding(.horizontal, pad)
+            }
+            .padding(.bottom, 48)
+        }
+    }
+
+    // MARK: - C: Tabs
+
+    private func tabsLayout(geo: GeometryProxy, compact: Bool) -> some View {
+        let pad: CGFloat = compact ? 16 : 32
+        return VStack(alignment: .leading, spacing: 14) {
+            ZStack(alignment: .bottomLeading) {
+                ArcadeBackground(game: game, style: .screenshot, previews: false, effects: false,
+                                 intensity: AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion))
+                LinearGradient(colors: [.clear, Theme.backgroundBottom], startPoint: .center, endPoint: .bottom)
+                    .allowsHitTesting(false)
+                HStack(alignment: .bottom, spacing: 18) {
+                    CoverTile(game: game, isSelected: false, cornerRadius: 14)
+                        .frame(width: (compact ? 76 : 110) * ui, height: (compact ? 101 : 147) * ui)
+                    VStack(alignment: .leading, spacing: 6) {
+                        badges
+                        Text(game.name)
+                            .font(.system(size: (compact ? 26 : 38) * ui, weight: .bold, design: .rounded))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
+                        if !metaLine.isEmpty {
+                            Text(metaLine).font(.headline).foregroundStyle(.secondary)
+                        }
+                        actionButtons(includeTrailer: false)
+                            .padding(.top, 4)
+                    }
+                }
+                .padding(.horizontal, pad)
+                .padding(.bottom, 12)
+            }
+            .frame(height: max(240, geo.size.height * 0.36))
+            .clipped()
+            .ignoresSafeArea(edges: .top)
+
+            Picker("Section", selection: $detailTab) {
+                ForEach(DetailTab.allCases) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, pad)
+
+            ScrollView {
+                Group {
+                    switch detailTab {
+                    case .overview:
+                        VStack(alignment: .leading, spacing: 28) {
+                            about
+                            infoCard
+                        }
+                    case .trailer:
+                        trailerPane(height: max(240, geo.size.height * 0.45))
+                    case .screenshots:
+                        screenshotGrid
+                    case .stats:
+                        VStack(alignment: .leading, spacing: 20) {
+                            stats
+                            if game.rating > 0 { ratingView }
+                        }
+                    }
+                }
+                .padding(.horizontal, pad)
+                .padding(.vertical, 8)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailerPane(height: CGFloat) -> some View {
+        if game.videoURL != nil {
+            ZStack {
+                stage
+                stageButton
+            }
+            .overlay(alignment: .bottomTrailing) {
+                GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
+                    playingTrailer = true
+                    showFullscreen = true
+                }
+                .padding(14)
+            }
+            .frame(height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        } else {
+            Text("No trailer yet. Add one in Edit → Trailer.")
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 20)
+        }
+    }
+
+    @ViewBuilder
+    private var screenshotGrid: some View {
+        if game.screenshotURLs.isEmpty {
+            Text("No screenshots yet. Add them in Edit → Artwork.")
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 20)
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260 * ui), spacing: 14)], spacing: 14) {
+                ForEach(Array(game.screenshotURLs.enumerated()), id: \.offset) { index, url in
+                    RemoteImageView(url: url, height: 150 * ui)
+                        .frame(maxWidth: .infinity)
+                        .onTapGesture { viewer = GalleryIndex(id: index) }
+                }
+            }
+        }
+    }
+
+    // MARK: - D: Side panel
+
+    private func panelLayout(geo: GeometryProxy, compact: Bool) -> some View {
+        let panelWidth = compact ? geo.size.width : min(max(geo.size.width * 0.4, 360), 560)
+        return ZStack(alignment: .bottomLeading) {
+            stage
+                .ignoresSafeArea()
+            if !compact {
+                HStack(spacing: 10) {
+                    trailerToggle
+                }
+                .padding(.leading, 28)
+                .padding(.bottom, 28)
+            }
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack(alignment: .bottom, spacing: 14) {
+                            CoverTile(game: game, isSelected: false, cornerRadius: 12)
+                                .frame(width: 96 * ui, height: 128 * ui)
+                            VStack(alignment: .leading, spacing: 6) {
+                                badges
+                                Text(game.name)
+                                    .font(.system(size: 28 * ui, weight: .bold, design: .rounded))
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.6)
+                                if !metaLine.isEmpty {
+                                    Text(metaLine).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        actionButtons(includeTrailer: compact)
+                        if game.rating > 0 { ratingView }
+                        about
+                        stats
+                        if !game.screenshotURLs.isEmpty { gallery(compact: true) }
+                        infoCard
+                    }
+                    .padding(24)
+                    .padding(.top, compact ? 40 : 56)
+                }
+                .frame(width: panelWidth)
+                .background(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+            }
+            .ignoresSafeArea(edges: .vertical)
+        }
     }
 
     // MARK: - Hero
@@ -121,43 +442,8 @@ struct GameDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     if game.rating > 0 { ratingView }
-                    HStack(spacing: 12) {
-                        Button {
-                            actions.launch(game)
-                        } label: {
-                            Label("Play", systemImage: "play.fill")
-                                .font(.headline)
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(GamePalette.buttonColor(for: game))
-                        GlassIconButton(symbol: game.isFavorite ? "heart.fill" : "heart",
-                                        label: game.isFavorite ? "Remove from Favourites" : "Add to Favourites") {
-                            actions.toggleFavorite(game)
-                        }
-                        .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
-                        if game.videoURL != nil {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
-                            } label: {
-                                Label(playingTrailer ? "Banner" : "Trailer",
-                                      systemImage: playingTrailer ? "photo.fill" : "play.rectangle.fill")
-                                    .font(.headline)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 10)
-                            }
-                            .buttonStyle(FrostedButtonStyle())
-                            if playingTrailer {
-                                GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Watch full screen") {
-                                    showFullscreen = true
-                                }
-                                .transition(.scale.combined(with: .opacity))
-                            }
-                        }
-                        GlassIconButton(symbol: "pencil", label: "Edit") { showEditor = true }
-                    }
-                    .padding(.top, 4)
+                    actionButtons(includeTrailer: true)
+                        .padding(.top, 4)
                 }
             }
             .padding(.horizontal, compact ? 16 : 32)
@@ -331,7 +617,14 @@ struct GameDetailView: View {
         case .y: showEditor = true
         case .x: actions.toggleFavorite(game)
         case .rightShoulder, .leftShoulder:
-            if game.videoURL != nil { withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() } }
+            if layout == .tabs {
+                let all = DetailTab.allCases
+                let index = all.firstIndex(of: detailTab) ?? 0
+                let step = input == .rightShoulder ? 1 : -1
+                detailTab = all[(index + step + all.count) % all.count]
+            } else if game.videoURL != nil {
+                withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
+            }
         default: break
         }
     }

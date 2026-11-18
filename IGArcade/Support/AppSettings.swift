@@ -20,11 +20,12 @@ enum AppSettings {
     static let platformBadges = "platformBadges"
     static let navigationSounds = "navigationSounds"
     static let startupSound = "startupSound"
+    static let detailLayout = "detailLayout"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
-        videoPosition, platformBadges, navigationSounds, startupSound,
+        videoPosition, platformBadges, navigationSounds, startupSound, detailLayout,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.
@@ -53,6 +54,21 @@ extension EnvironmentValues {
     var artworkTint: Color {
         get { self[ArtworkTintKey.self] }
         set { self[ArtworkTintKey.self] = newValue }
+    }
+}
+
+/// How the game page (ⓘ) is laid out. Saved, so it stays after a restart.
+enum DetailLayout: String, CaseIterable, Identifiable {
+    case hero, theatre, tabs, panel
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .hero: return "Hero"
+        case .theatre: return "Theatre"
+        case .tabs: return "Tabs"
+        case .panel: return "Panel"
+        }
     }
 }
 
