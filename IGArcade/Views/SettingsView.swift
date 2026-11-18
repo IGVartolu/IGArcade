@@ -62,6 +62,16 @@ struct SettingsView: View {
     @AppStorage(AppSettings.directLaunch) private var directLaunch = true
     @AppStorage(AppSettings.showControllerHints) private var showHints = true
     @AppStorage(AppSettings.detailLayout) private var detailLayoutRaw = DetailLayout.hero.rawValue
+    @AppStorage(AppSettings.navSoundStyle) private var navSoundRaw = NavSound.thock.rawValue
+    @AppStorage(AppSettings.launchSoundStyle) private var launchSoundRaw = LaunchSound.whoosh.rawValue
+    @AppStorage(AppSettings.startupSoundStyle) private var startupSoundRaw = StartupSound.chime.rawValue
+    @AppStorage(AppSettings.ambientToneStyle) private var toneRaw = AmbientTone.warmPad.rawValue
+    @AppStorage(AppSettings.effectStyle) private var effectStyleRaw = EffectStyle.particles.rawValue
+    @AppStorage(AppSettings.previewVolume) private var previewVolume = 1.0
+    @AppStorage(AppSettings.sourceWikipedia) private var sourceWikipedia = true
+    @AppStorage(AppSettings.sourceSteam) private var sourceSteam = true
+    @AppStorage(AppSettings.sourceRetro) private var sourceRetro = true
+    @AppStorage(AppSettings.sourceAppStore) private var sourceAppStore = false
 
     @State private var page: SettingsPage? = .appearance
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -221,7 +231,8 @@ struct SettingsView: View {
             } header: {
                 Text("Game page")
             } footer: {
-                Text("How a game looks when you tap ⓘ. Hero: big artwork, scroll for more. Theatre: large trailer player on top. Tabs: Overview, Trailer, Screenshots and Stats. Panel: full-screen artwork with an info panel on the right. Your choice is remembered.")
+                Text((DetailLayout(rawValue: detailLayoutRaw) ?? .hero).explanation + " Your choice is remembered.")
+                    .animation(.easeInOut, value: detailLayoutRaw)
             }
         }
     }
@@ -238,18 +249,66 @@ struct SettingsView: View {
         Form {
             Section {
                 Toggle("Navigation sounds", isOn: $navigationSounds)
-                Toggle("Startup sound", isOn: $startupSound)
-                Toggle("Preview sound", isOn: $previewSound)
-                Toggle("Ambient background tone", isOn: $ambientSounds)
+                if navigationSounds {
+                    soundPicker("Moving between games", selection: $navSoundRaw,
+                                options: NavSound.allCases.map { ($0.rawValue, $0.title) }) {
+                        AmbientAudio.shared.click(force: true)
+                    }
+                    soundPicker("Starting a game", selection: $launchSoundRaw,
+                                options: LaunchSound.allCases.map { ($0.rawValue, $0.title) }) {
+                        AmbientAudio.shared.launch(force: true)
+                    }
+                }
             } header: {
-                Text("Sound")
+                Text("Navigation")
             } footer: {
-                Text("Navigation sounds: a soft tick when you move between games and a whoosh when one starts. Startup sound plays with the opening animation. Preview sound also plays when the iPad is set to silent.")
+                Text("Tap ▶ to hear a sound.")
+            }
+
+            Section("Startup") {
+                Toggle("Startup sound", isOn: $startupSound)
+                if startupSound {
+                    soundPicker("Sound", selection: $startupSoundRaw,
+                                options: StartupSound.allCases.map { ($0.rawValue, $0.title) }) {
+                        AmbientAudio.shared.startupChime(force: true)
+                    }
+                }
             }
 
             Section {
-                Toggle("Play trailers automatically", isOn: $autoPreviews)
+                Toggle("Trailer sound", isOn: $previewSound)
+                if previewSound {
+                    HStack {
+                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                        Slider(value: $previewVolume, in: 0.1...1)
+                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel("Trailer volume")
+                }
+            } header: {
+                Text("Trailers")
+            } footer: {
+                Text("Trailer sound also plays when the iPad is set to silent.")
+            }
+
+            Section("Background sound") {
+                Toggle("Background sound", isOn: $ambientSounds)
+                soundPicker("Sound", selection: $toneRaw,
+                            options: AmbientTone.allCases.map { ($0.rawValue, $0.title) }) {
+                    AmbientAudio.shared.previewTone(AmbientTone(rawValue: toneRaw) ?? .warmPad)
+                }
+            }
+
+            Section {
                 Toggle("Ambient effects", isOn: $ambientEffects)
+                if ambientEffects {
+                    Picker("Effect", selection: $effectStyleRaw) {
+                        ForEach(EffectStyle.allCases) { style in
+                            Text(style.title).tag(style.rawValue)
+                        }
+                    }
+                }
+                Toggle("Play trailers automatically", isOn: $autoPreviews)
                 Toggle("Startup animation", isOn: $bootAnimation)
                 Picker("Animation", selection: $intensityRaw) {
                     ForEach(AnimationIntensity.allCases) { option in
@@ -260,8 +319,33 @@ struct SettingsView: View {
             } header: {
                 Text("Motion")
             } footer: {
-                Text("Ambient effects add drifting light particles. In Low Power Mode trailers pause and animation is reduced.")
+                Text("Ambient effects move over the home screen background. In Low Power Mode trailers pause and animation is reduced.")
             }
+        }
+    }
+
+    /// Picker with a ▶ button that plays the chosen sound.
+    private func soundPicker(_ title: String, selection: Binding<String>, options: [(String, String)],
+                             preview: @escaping () -> Void) -> some View {
+        HStack {
+            Picker(title, selection: selection) {
+                ForEach(options, id: \.0) { option in
+                    Text(option.1).tag(option.0)
+                }
+            }
+            Button {
+                preview()
+            } label: {
+                Image(systemName: "play.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Play \(title.lowercased())")
+        }
+        .onChange(of: selection.wrappedValue) { _, _ in
+            // Hear the new choice straight away.
+            DispatchQueue.main.async { preview() }
         }
     }
 
@@ -305,12 +389,35 @@ struct SettingsView: View {
                 }
                 .disabled(refreshProgress != nil || games.isEmpty)
             } footer: {
-                Text("Fills in release date, genre, developer, publisher and description from Wikipedia, plus App Store screenshots and trailers for games with an app ID. Only game names and app IDs are sent.")
+                Text("Fills in what's missing for each game from the sources below. What you typed yourself is never overwritten. Only game names are sent.")
             }
+
+            Section {
+                sourceToggle("Wikipedia", detail: "Release date, genre, developer, publisher, description and cover. Works for most console games.",
+                             isOn: $sourceWikipedia)
+                sourceToggle("Steam", detail: "Sharp cover, 4K background, screenshots and trailer, for games that are also sold on PC.",
+                             isOn: $sourceSteam)
+                sourceToggle("Retro covers (Libretro)", detail: "Box art and in-game shots for NES to PS2 games. Set the game's platform for this to work.",
+                             isOn: $sourceRetro)
+                sourceToggle("App Store", detail: "Screenshots and preview video for games linked to an App Store app ID. Off by default.",
+                             isOn: $sourceAppStore)
+            } header: {
+                Text("Sources")
+            }
+
             Section("Storage") {
                 LabeledContent("Cached screenshots", value: MediaStore.formatted(cacheSize))
                 LabeledContent("Your videos", value: MediaStore.formatted(videosSize))
                 Button("Clear cached screenshots", role: .destructive) { confirmClearCache = true }
+            }
+        }
+    }
+
+    private func sourceToggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
             }
         }
     }

@@ -25,11 +25,19 @@ final class PreviewPlayer: ObservableObject {
         player.preventsDisplaySleepDuringVideoPlayback = false
     }
 
+    /// Trailer loudness from Settings (0…1).
+    private var volumeScale: Float = 1
+
+    func setVolume(_ value: Double) {
+        volumeScale = Float(max(0, min(1, value)))
+        if fadeTimer == nil || !(fadeTimer?.isValid ?? false) { player.volume = volumeScale }
+    }
+
     func setSound(_ enabled: Bool) {
         soundEnabled = enabled
         player.isMuted = !enabled
         if !enabled { fadeTimer?.invalidate() }
-        player.volume = 1
+        player.volume = volumeScale
     }
 
     /// Set when a video started with `loop: false` reaches its end.
@@ -53,7 +61,7 @@ final class PreviewPlayer: ObservableObject {
         // Start as soon as anything is decoded: local files immediately, streams with a short buffer.
         item.preferredForwardBufferDuration = url.isFileURL ? 0 : 2
         player.automaticallyWaitsToMinimizeStalling = !url.isFileURL
-        player.volume = soundEnabled ? 0 : 1
+        player.volume = soundEnabled ? 0 : volumeScale
         if loop {
             looper = AVPlayerLooper(player: player, templateItem: item)
         } else {
@@ -80,14 +88,15 @@ final class PreviewPlayer: ObservableObject {
     private func fadeInSound() {
         fadeTimer?.invalidate()
         guard soundEnabled else {
-            player.volume = 1
+            player.volume = volumeScale
             return
         }
         let start = Date()
         player.volume = 0
         fadeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
             let progress = min(1, Date().timeIntervalSince(start) / 1.0)
-            self?.player.volume = Float(progress * progress)
+            guard let self else { return }
+            self.player.volume = Float(progress * progress) * self.volumeScale
             if progress >= 1 { timer.invalidate() }
         }
     }

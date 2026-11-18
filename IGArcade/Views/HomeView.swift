@@ -36,6 +36,7 @@ struct HomeView: View {
     @AppStorage(AppSettings.directLaunch) private var directLaunch = true
     @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
+    @AppStorage(AppSettings.effectStyle) private var effectStyleRaw = EffectStyle.particles.rawValue
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
     @AppStorage(AppSettings.videoPosition) private var videoPositionRaw = VideoPosition.background.rawValue
@@ -127,7 +128,8 @@ struct HomeView: View {
                              previews: previewsAllowed && layout != .library && !bannerMode && detailGame == nil,
                              effects: ambientEffects,
                              intensity: intensity,
-                             previewToken: previewToken)
+                             previewToken: previewToken,
+                             effectStyle: EffectStyle(rawValue: effectStyleRaw) ?? .particles)
 
             VStack(spacing: 0) {
                 topBar

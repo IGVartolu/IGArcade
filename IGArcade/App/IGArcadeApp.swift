@@ -11,6 +11,8 @@ struct IGArcadeApp: App {
     @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
     @AppStorage(AppSettings.navigationSounds) private var navigationSounds = true
     @AppStorage(AppSettings.previewSound) private var previewSound = true
+    @AppStorage(AppSettings.previewVolume) private var previewVolume = 1.0
+    @AppStorage(AppSettings.ambientToneStyle) private var toneRaw = AmbientTone.warmPad.rawValue
     @State private var showBoot = true
 
     init() {
@@ -36,10 +38,14 @@ struct IGArcadeApp: App {
             .preferredColorScheme(.dark)
             .tint(Theme.accent)
             .onAppear {
+                AmbientAudio.shared.toneStyle = AmbientTone(rawValue: toneRaw) ?? .warmPad
+                PreviewPlayer.shared.setVolume(previewVolume)
                 AmbientAudio.shared.setEffectsEnabled(navigationSounds)
                 AmbientAudio.shared.setEnabled(ambientSounds)
             }
             .onChange(of: navigationSounds) { _, enabled in AmbientAudio.shared.setEffectsEnabled(enabled) }
+            .onChange(of: toneRaw) { _, raw in AmbientAudio.shared.toneStyle = AmbientTone(rawValue: raw) ?? .warmPad }
+            .onChange(of: previewVolume) { _, value in PreviewPlayer.shared.setVolume(value) }
             .onChange(of: ambientSounds) { _, enabled in AmbientAudio.shared.setEnabled(enabled) }
             .onChange(of: previewSound) { _, enabled in
                 AmbientAudio.shared.configureSession(previewSound: enabled)

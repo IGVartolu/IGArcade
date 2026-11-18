@@ -41,6 +41,7 @@ struct ArcadeBackground: View {
     var previewToken: Int = 0
     /// false plays the video once (trailer on the detail screen).
     var loopVideo: Bool = true
+    var effectStyle: EffectStyle = .particles
 
     var body: some View {
         let colors = GamePalette.colors(for: game)
@@ -68,7 +69,7 @@ struct ArcadeBackground: View {
             }
 
             if effects && intensity > 0 {
-                AmbientParticles(colors: colors, intensity: intensity)
+                AmbientParticles(colors: colors, intensity: intensity, style: effectStyle)
             }
         }
         .ignoresSafeArea()
@@ -240,35 +241,89 @@ struct NeonGridView: View {
 
 // MARK: - Ambient effects
 
-/// Glowing particles drifting upward in the game's colours.
+/// Moving effect over the background: light particles, snow, twinkling stars or embers.
 struct AmbientParticles: View {
     let colors: [Color]
     let intensity: Double
+    var style: EffectStyle = .particles
+
+    private let emberColors: [Color] = [Color(red: 1, green: 0.55, blue: 0.15), Color(red: 1, green: 0.3, blue: 0.1),
+                                        Color(red: 1, green: 0.8, blue: 0.3)]
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
                 guard !colors.isEmpty else { return }
-                let count = Int(16 + 34 * intensity)
-                for i in 0..<count {
-                    let speed = (0.012 + 0.03 * random(i * 3 + 1)) * intensity
-                    let progress = (random(i * 3 + 2) + t * speed).truncatingRemainder(dividingBy: 1)
-                    let x = (random(i * 3) + 0.03 * sin(t * 0.4 + Double(i))) * size.width
-                    let y = size.height * (1 - progress)
-                    let r = 1.2 + 3.2 * random(i * 7 + 5)
-                    let alpha = (0.15 + 0.5 * sin(.pi * progress)) * (0.5 + 0.5 * intensity)
-                    let rect = CGRect(x: x - r * 3, y: y - r * 3, width: r * 6, height: r * 6)
-                    let color = colors[i % colors.count]
-                    context.fill(Path(ellipseIn: rect),
-                                 with: .radialGradient(Gradient(colors: [color.opacity(alpha), color.opacity(0)]),
-                                                       center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r * 3))
-                    context.fill(Path(ellipseIn: CGRect(x: x - r * 0.5, y: y - r * 0.5, width: r, height: r)),
-                                 with: .color(.white.opacity(alpha)))
+                switch style {
+                case .particles: drawParticles(&context, size, t)
+                case .snow: drawSnow(&context, size, t)
+                case .stars: drawStars(&context, size, t)
+                case .embers: drawEmbers(&context, size, t)
                 }
             }
         }
         .allowsHitTesting(false)
+    }
+
+    private func glow(_ context: inout GraphicsContext, x: Double, y: Double, r: Double, color: Color, alpha: Double) {
+        let rect = CGRect(x: x - r * 3, y: y - r * 3, width: r * 6, height: r * 6)
+        context.fill(Path(ellipseIn: rect),
+                     with: .radialGradient(Gradient(colors: [color.opacity(alpha), color.opacity(0)]),
+                                           center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r * 3))
+        context.fill(Path(ellipseIn: CGRect(x: x - r * 0.5, y: y - r * 0.5, width: r, height: r)),
+                     with: .color(.white.opacity(alpha)))
+    }
+
+    private func drawParticles(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let count = Int(16 + 34 * intensity)
+        for i in 0..<count {
+            let speed = (0.012 + 0.03 * random(i * 3 + 1)) * intensity
+            let progress = (random(i * 3 + 2) + t * speed).truncatingRemainder(dividingBy: 1)
+            let x = (random(i * 3) + 0.03 * sin(t * 0.4 + Double(i))) * size.width
+            let y = size.height * (1 - progress)
+            let r = 1.2 + 3.2 * random(i * 7 + 5)
+            let alpha = (0.15 + 0.5 * sin(.pi * progress)) * (0.5 + 0.5 * intensity)
+            glow(&context, x: x, y: y, r: r, color: colors[i % colors.count], alpha: alpha)
+        }
+    }
+
+    private func drawSnow(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let count = Int(30 + 50 * intensity)
+        for i in 0..<count {
+            let speed = (0.02 + 0.04 * random(i * 5 + 1)) * max(intensity, 0.3)
+            let progress = (random(i * 5 + 2) + t * speed).truncatingRemainder(dividingBy: 1)
+            let x = (random(i * 5) + 0.04 * sin(t * 0.6 + Double(i) * 1.7)) * size.width
+            let y = size.height * progress
+            let r = 1.2 + 2.6 * random(i * 5 + 3)
+            context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                         with: .color(.white.opacity(0.35 + 0.45 * random(i * 5 + 4))))
+        }
+    }
+
+    private func drawStars(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let count = Int(40 + 50 * intensity)
+        for i in 0..<count {
+            let x = random(i * 2) * size.width
+            let y = random(i * 2 + 1) * size.height * 0.85
+            let twinkle = 0.15 + 0.85 * abs(sin(t * (0.4 + random(i) * 1.2) * max(intensity, 0.3) + Double(i)))
+            let r = 0.8 + 1.8 * random(i * 3 + 7)
+            glow(&context, x: x, y: y, r: r, color: colors[i % colors.count], alpha: twinkle * 0.8)
+        }
+    }
+
+    private func drawEmbers(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let count = Int(20 + 40 * intensity)
+        for i in 0..<count {
+            let speed = (0.04 + 0.06 * random(i * 3 + 1)) * max(intensity, 0.3)
+            let progress = (random(i * 3 + 2) + t * speed).truncatingRemainder(dividingBy: 1)
+            let x = (random(i * 3) + 0.05 * sin(t * 1.3 + Double(i))) * size.width
+            let y = size.height * (1 - progress)
+            let flicker = 0.6 + 0.4 * sin(t * 9 + Double(i) * 3)
+            let r = 1 + 2.2 * random(i * 7 + 5)
+            glow(&context, x: x, y: y, r: r, color: emberColors[i % emberColors.count],
+                 alpha: (1 - progress) * 0.8 * flicker)
+        }
     }
 
     private func random(_ i: Int) -> Double {

@@ -214,7 +214,7 @@ enum GameInfoService {
     // MARK: - Names
 
     /// Common short names spelled out, so they match the full title.
-    private static func expand(_ name: String) -> String {
+    static func expand(_ name: String) -> String {
         var text = " " + name.lowercased() + " "
         let replacements = [
             " ce ": " combat evolved ", " oot ": " ocarina of time ", " botw ": " breath of the wild ",
@@ -231,7 +231,7 @@ enum GameInfoService {
 
     private static let stopWords: Set<String> = ["the", "of", "a", "an", "and", "video", "game", "edition"]
 
-    private static func tokens(_ text: String) -> Set<String> {
+    static func tokens(_ text: String) -> Set<String> {
         let parts = text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty && !stopWords.contains($0) }

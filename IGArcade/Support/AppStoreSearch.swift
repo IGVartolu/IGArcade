@@ -104,8 +104,16 @@ enum MediaFetcher {
     static func refresh(_ game: Game, force: Bool = false) async {
         if !force, let checked = game.mediaCheckedAt, Date().timeIntervalSince(checked) < 7 * 24 * 3600 { return }
         let bundle = game.bundleID.trimmed
+        let defaults = UserDefaults.standard
+        func source(_ key: String, default value: Bool) -> Bool {
+            defaults.object(forKey: key) as? Bool ?? value
+        }
+        let useAppStore = source(AppSettings.sourceAppStore, default: false)
+        let useWikipedia = source(AppSettings.sourceWikipedia, default: true)
+        let useSteam = source(AppSettings.sourceSteam, default: true)
+        let useRetro = source(AppSettings.sourceRetro, default: true)
 
-        if !bundle.isEmpty, let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
+        if useAppStore, !bundle.isEmpty, let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
             game.apply(app, overwrite: false)
             if game.coverData == nil, let data = await AppStoreSearch.download(app.artworkUrl512) {
                 game.coverData = ImageProcessor.coverData(from: data)
@@ -115,14 +123,14 @@ enum MediaFetcher {
                 game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
             }
         }
-        if game.previewVideoURL.isEmpty, game.appStoreID > 0,
+        if useAppStore, game.previewVideoURL.isEmpty, game.appStoreID > 0,
            let video = await AppStoreSearch.previewVideoURL(appID: game.appStoreID) {
             game.previewVideoURL = video
         }
         // Release date, genre, developer, publisher and description from Wikipedia/Wikidata.
         var tryAgainLater = false
         let missingInfo = game.releaseDate == nil || game.genre.trimmed.isEmpty || game.appDescription.trimmed.isEmpty
-        if missingInfo {
+        if useWikipedia, missingInfo {
             do {
                 let info: GameInfo?
                 if !game.wikidataID.isEmpty {
@@ -140,6 +148,36 @@ enum MediaFetcher {
             } catch {
                 // Offline or Wikimedia busy: don't mark as checked, so it's tried again next time.
                 tryAgainLater = true
+            }
+        }
+        // Steam: sharp cover, 4K background, screenshots, trailer and info for games also on PC.
+        if useSteam, let steam = await SteamSource.lookup(name: game.name) {
+            if game.releaseDate == nil { game.releaseDate = steam.releaseDate }
+            if game.genre.trimmed.isEmpty, !steam.genres.isEmpty { game.genre = steam.genres.prefix(2).joined(separator: ", ") }
+            if game.developer.trimmed.isEmpty, let first = steam.developers.first { game.developer = first }
+            if game.publisher.trimmed.isEmpty, let first = steam.publishers.first { game.publisher = first }
+            if game.appDescription.trimmed.isEmpty, let text = steam.description { game.appDescription = text }
+            if game.screenshotURLs.isEmpty { game.screenshotURLs = steam.screenshots }
+            if game.previewVideoURL.isEmpty, game.localVideoName.isEmpty, let trailer = steam.trailerURL {
+                game.previewVideoURL = trailer
+            }
+            if game.coverData == nil, let data = await AppStoreSearch.download(steam.coverURL) {
+                game.coverData = ImageProcessor.coverData(from: data, maxDimension: 1200)
+                GamePalette.invalidate(game)
+            }
+            if game.backdropData == nil, let data = await AppStoreSearch.download(steam.backgroundURL) {
+                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
+            }
+        }
+        // Retro covers (Libretro) for NES to PS2 games, when cover or background is still missing.
+        if useRetro, game.coverData == nil || game.backdropData == nil, RetroSource.supports(platform: game.platform) {
+            let art = await RetroSource.lookup(names: [game.name], platform: game.platform)
+            if game.coverData == nil, let data = art.cover {
+                game.coverData = ImageProcessor.coverData(from: data)
+                GamePalette.invalidate(game)
+            }
+            if game.backdropData == nil, let data = art.shot {
+                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
             }
         }
         if !tryAgainLater { game.mediaCheckedAt = .now }

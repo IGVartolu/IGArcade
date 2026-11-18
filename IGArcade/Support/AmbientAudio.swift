@@ -1,7 +1,8 @@
 import AVFoundation
 
-/// Synthesized sounds: an optional soft background pad, a deep "thock" when moving
-/// between games, and a whoosh when a game launches. Nothing is loaded from files.
+/// All of IG Arcade's sounds, synthesized live (nothing is loaded from files):
+/// a background sound, a tick when moving between games, a launch sound and a startup sound,
+/// each in a few styles you choose in Settings.
 final class AmbientAudio {
     static let shared = AmbientAudio()
 
@@ -10,27 +11,37 @@ final class AmbientAudio {
     private var padEnabled = false
     private var effectsEnabled = true
     private var isSuspended = false
+    private var sampleRate: Double = 44_100
 
-    // Synth state, used on the audio thread.
+    /// Background sound style (set from Settings).
+    var toneStyle: AmbientTone = .warmPad
+
+    // Background sound
     private let padFrequencies: [Double] = [110.0, 164.81, 220.0, 329.63]
+    private let droneFrequencies: [Double] = [55.0, 82.41, 110.0, 164.81]
     private var phases: [Double] = [0, 0, 0, 0]
     private var lfo: Double = 0
     private var padLevel: Double = 0
-    private var sampleRate: Double = 44_100
+    private var tonePreviewSamples = 0
+    private var rainLowpass: Double = 0
+    private var dropSamples = 0
+    private var dropPhase: Double = 0
 
-    // "Thock": low sine with a quick pitch drop and soft attack.
-    private var thockPhase: Double = 0
-    private var thockSamples = 0
-    private var thockLength = 1
+    // Tick when moving between games
+    private var tickKind = 0          // 0 thock, 1 click, 2 bubble, 3 blip
+    private var tickPhase: Double = 0
+    private var tickSamples = 0
+    private var tickLength = 1
+    private var tickLowpass: Double = 0
 
-    // Whoosh: filtered noise whose brightness rises and falls.
+    // Whoosh
     private var whooshSamples = 0
     private var whooshLength = 1
     private var noiseState: UInt32 = 22_222
     private var lowpass: Double = 0
     private var lowpass2: Double = 0
 
-    // Startup chime: a few bell-like voices that start one after another.
+    // Melodic voices for chimes and jingles
     private struct Voice {
         var frequency: Double = 0
         var phase: Double = 0
@@ -38,8 +49,9 @@ final class AmbientAudio {
         var remaining = 0
         var length = 1
         var amplitude: Double = 0
+        var square = false
     }
-    private var voices = [Voice](repeating: Voice(), count: 8)
+    private var voices = [Voice](repeating: Voice(), count: 12)
 
     private init() {}
 
@@ -55,52 +67,76 @@ final class AmbientAudio {
         try? session.setActive(true)
     }
 
-    /// Soft background tone.
+    /// Background sound on or off.
     func setEnabled(_ enabled: Bool) {
         padEnabled = enabled
         if !enabled { padLevel = 0 }
         updateEngine()
     }
 
-    /// Thock and whoosh.
+    /// Navigation and launch sounds on or off.
     func setEffectsEnabled(_ enabled: Bool) {
         effectsEnabled = enabled
         updateEngine()
     }
 
-    /// Soft, deep tick when the selection moves.
-    func click(high: Bool = false) {
-        guard effectsEnabled, !isSuspended else { return }
-        if high { whoosh(); return }
+    // MARK: - Triggers
+
+    /// Tick when the selection moves (style from Settings). `high` plays the launch sound instead.
+    func click(high: Bool = false, force: Bool = false) {
+        guard force || effectsEnabled, !isSuspended else { return }
+        if high { launch(force: force); return }
         startIfNeeded()
-        thockPhase = 0
-        thockLength = Int(0.07 * sampleRate)
-        thockSamples = thockLength
+        let style = NavSound(rawValue: UserDefaults.standard.string(forKey: AppSettings.navSoundStyle) ?? "") ?? .thock
+        switch style {
+        case .thock: tickKind = 0; tickLength = Int(0.07 * sampleRate)
+        case .click: tickKind = 1; tickLength = Int(0.018 * sampleRate)
+        case .bubble: tickKind = 2; tickLength = Int(0.07 * sampleRate)
+        case .blip: tickKind = 3; tickLength = Int(0.05 * sampleRate)
+        }
+        tickPhase = 0
+        tickLowpass = 0
+        tickSamples = tickLength
     }
 
-    /// Short rising chime in time with the boot animation: a low swell, then the logo note,
-    /// then a bright chord as "ARCADE" appears. Plays even when navigation sounds are off.
-    func startupChime() {
-        guard !isSuspended else { return }
-        startIfNeeded()
-        // (frequency, start, length, volume) — C major, timed to the ring, logo and word.
-        let notes: [(Double, Double, Double, Double)] = [
-            (130.81, 0.00, 2.2, 0.09),
-            (196.00, 0.15, 1.8, 0.06),
-            (523.25, 0.40, 1.4, 0.06),
-            (659.25, 0.80, 1.4, 0.05),
-            (783.99, 0.82, 1.4, 0.045),
-            (1046.50, 0.86, 1.2, 0.03),
-        ]
-        for (index, note) in notes.enumerated() where index < voices.count {
-            let length = Int(note.2 * sampleRate)
-            voices[index] = Voice(frequency: note.0, phase: 0, delay: Int(note.1 * sampleRate),
-                                  remaining: length, length: length, amplitude: note.3)
+    /// Sound when a game starts (style from Settings).
+    func launch(force: Bool = false) {
+        guard force || effectsEnabled, !isSuspended else { return }
+        let style = LaunchSound(rawValue: UserDefaults.standard.string(forKey: AppSettings.launchSoundStyle) ?? "") ?? .whoosh
+        switch style {
+        case .whoosh:
+            whoosh(force: true)
+        case .powerUp:
+            play([(523.25, 0.00, 0.12, 0.05), (659.25, 0.06, 0.12, 0.05), (783.99, 0.12, 0.12, 0.05),
+                  (1046.50, 0.18, 0.35, 0.05)], square: true)
+        case .chime:
+            play([(783.99, 0.00, 0.9, 0.06), (1174.66, 0.08, 0.9, 0.05), (1567.98, 0.16, 1.1, 0.04)], square: false)
         }
     }
 
-    /// Air sweep when a game launches (or at the end of the startup animation with `force`).
-    func whoosh(force: Bool = false) {
+    /// Kept for older calls: the launch sound.
+    func whoosh() { launch() }
+
+    /// Startup sound in time with the boot animation (style from Settings).
+    func startupChime(force: Bool = false) {
+        guard !isSuspended else { return }
+        let style = StartupSound(rawValue: UserDefaults.standard.string(forKey: AppSettings.startupSoundStyle) ?? "") ?? .chime
+        switch style {
+        case .chime:
+            play([(130.81, 0.00, 2.2, 0.09), (196.00, 0.15, 1.8, 0.06), (523.25, 0.40, 1.4, 0.06),
+                  (659.25, 0.80, 1.4, 0.05), (783.99, 0.82, 1.4, 0.045), (1046.50, 0.86, 1.2, 0.03)], square: false)
+        case .arcade:
+            play([(261.63, 0.00, 0.14, 0.045), (329.63, 0.12, 0.14, 0.045), (392.00, 0.24, 0.14, 0.045),
+                  (523.25, 0.40, 0.14, 0.045), (659.25, 0.52, 0.14, 0.045), (783.99, 0.64, 0.14, 0.045),
+                  (1046.50, 0.80, 0.6, 0.045), (783.99, 0.80, 0.6, 0.03), (523.25, 0.80, 0.6, 0.03)], square: true)
+        case .boom:
+            play([(55.0, 0.00, 2.4, 0.22), (82.41, 0.05, 2.2, 0.12), (110.0, 0.8, 1.6, 0.06),
+                  (220.0, 0.82, 1.2, 0.03)], square: false)
+        }
+    }
+
+    /// Air sweep (also used at the end of the startup animation with `force`).
+    func whoosh(force: Bool) {
         guard force || effectsEnabled, !isSuspended else { return }
         startIfNeeded()
         lowpass = 0
@@ -108,6 +144,26 @@ final class AmbientAudio {
         whooshLength = Int(0.55 * sampleRate)
         whooshSamples = whooshLength
     }
+
+    /// Plays a few seconds of a background sound style, for the ▶ button in Settings.
+    func previewTone(_ style: AmbientTone) {
+        guard !isSuspended else { return }
+        toneStyle = style
+        startIfNeeded()
+        padLevel = 0
+        tonePreviewSamples = Int(4 * sampleRate)
+    }
+
+    private func play(_ notes: [(Double, Double, Double, Double)], square: Bool) {
+        startIfNeeded()
+        for (index, note) in notes.enumerated() where index < voices.count {
+            let length = Int(note.2 * sampleRate)
+            voices[index] = Voice(frequency: note.0, phase: 0, delay: Int(note.1 * sampleRate),
+                                  remaining: length, length: length, amplitude: note.3, square: square)
+        }
+    }
+
+    // MARK: - Engine
 
     func suspend() {
         isSuspended = true
@@ -133,6 +189,11 @@ final class AmbientAudio {
         if !engine.isRunning { try? engine.start() }
     }
 
+    private func nextNoise() -> Double {
+        noiseState = noiseState &* 1_664_525 &+ 1_013_904_223
+        return Double(Int32(bitPattern: noiseState)) / Double(Int32.max)
+    }
+
     private func buildGraph() {
         let output = engine.outputNode.inputFormat(forBus: 0)
         sampleRate = output.sampleRate > 0 ? output.sampleRate : 44_100
@@ -144,56 +205,97 @@ final class AmbientAudio {
             for frame in 0..<Int(frameCount) {
                 var sample = 0.0
 
-                if self.padEnabled {
-                    self.padLevel = min(1, self.padLevel + 1 / (3 * rate))
-                    self.lfo += 0.07 / rate
-                    if self.lfo > 1 { self.lfo -= 1 }
-                    let swell = 0.55 + 0.45 * sin(2 * .pi * self.lfo)
-                    var pad = 0.0
-                    for i in 0..<self.padFrequencies.count {
-                        self.phases[i] += self.padFrequencies[i] * (1 + 0.0015 * Double(i)) / rate
-                        if self.phases[i] > 1 { self.phases[i] -= 1 }
-                        pad += sin(2 * .pi * self.phases[i])
+                // Background sound
+                let toneOn = self.padEnabled || self.tonePreviewSamples > 0
+                if toneOn {
+                    self.padLevel = min(1, self.padLevel + 1 / (1.5 * rate))
+                    var level = self.padLevel
+                    if self.tonePreviewSamples > 0 {
+                        self.tonePreviewSamples -= 1
+                        if !self.padEnabled { level *= min(1, Double(self.tonePreviewSamples) / (0.8 * rate)) }
                     }
-                    sample += pad * 0.016 * swell * self.padLevel
+                    switch self.toneStyle {
+                    case .warmPad, .spaceDrone:
+                        let drone = self.toneStyle == .spaceDrone
+                        self.lfo += (drone ? 0.04 : 0.07) / rate
+                        if self.lfo > 1 { self.lfo -= 1 }
+                        let swell = 0.55 + 0.45 * sin(2 * .pi * self.lfo)
+                        let freqs = drone ? self.droneFrequencies : self.padFrequencies
+                        var pad = 0.0
+                        for i in 0..<freqs.count {
+                            self.phases[i] += freqs[i] * (1 + (drone ? 0.004 : 0.0015) * Double(i)) / rate
+                            if self.phases[i] > 1 { self.phases[i] -= 1 }
+                            pad += sin(2 * .pi * self.phases[i])
+                        }
+                        sample += pad * (drone ? 0.022 : 0.016) * swell * level
+                    case .rain:
+                        let noise = self.nextNoise()
+                        self.rainLowpass += 0.08 * (noise - self.rainLowpass)
+                        sample += self.rainLowpass * 0.09 * level
+                        // Now and then a single drop.
+                        if self.dropSamples == 0, abs(self.nextNoise()) < 0.0006 {
+                            self.dropSamples = Int(0.03 * rate)
+                            self.dropPhase = 0
+                        }
+                        if self.dropSamples > 0 {
+                            let t = 1 - Double(self.dropSamples) / (0.03 * rate)
+                            self.dropPhase += (1800 - 900 * t) / rate
+                            sample += sin(2 * .pi * self.dropPhase) * 0.025 * pow(1 - t, 3) * level
+                            self.dropSamples -= 1
+                        }
+                    }
                 }
 
-                if self.thockSamples > 0 {
-                    let t = 1 - Double(self.thockSamples) / Double(self.thockLength)   // 0 → 1
-                    let frequency = 190 - 90 * t                                       // drops from 190 Hz to 100 Hz
-                    self.thockPhase += frequency / rate
-                    let attack = min(1, t * 25)
-                    let decay = pow(1 - t, 3)
-                    sample += sin(2 * .pi * self.thockPhase) * 0.22 * attack * decay
-                    self.thockSamples -= 1
+                // Tick
+                if self.tickSamples > 0 {
+                    let t = 1 - Double(self.tickSamples) / Double(self.tickLength)
+                    switch self.tickKind {
+                    case 1:   // crisp click: short bright noise burst
+                        let noise = self.nextNoise()
+                        self.tickLowpass += 0.3 * (noise - self.tickLowpass)
+                        sample += (noise - self.tickLowpass) * 0.35 * pow(1 - t, 4)
+                    case 2:   // bubble: rising sine
+                        self.tickPhase += (320 + 630 * t) / rate
+                        sample += sin(2 * .pi * self.tickPhase) * 0.18 * sin(.pi * t)
+                    case 3:   // arcade blip: short square wave
+                        self.tickPhase += 880 / rate
+                        sample += (sin(2 * .pi * self.tickPhase) >= 0 ? 1 : -1) * 0.05 * (1 - t)
+                    default:  // soft thock: low sine with a pitch drop
+                        self.tickPhase += (190 - 90 * t) / rate
+                        sample += sin(2 * .pi * self.tickPhase) * 0.22 * min(1, t * 25) * pow(1 - t, 3)
+                    }
+                    self.tickSamples -= 1
                 }
 
+                // Whoosh
                 if self.whooshSamples > 0 {
                     let t = 1 - Double(self.whooshSamples) / Double(self.whooshLength)
-                    // White noise through two low-pass stages whose cutoff sweeps up then down.
-                    self.noiseState = self.noiseState &* 1_664_525 &+ 1_013_904_223
-                    let noise = Double(Int32(bitPattern: self.noiseState)) / Double(Int32.max)
+                    let noise = self.nextNoise()
                     let sweep = sin(.pi * t)
                     let amount = 0.02 + 0.25 * sweep * sweep
                     self.lowpass += amount * (noise - self.lowpass)
                     self.lowpass2 += amount * (self.lowpass - self.lowpass2)
-                    let envelope = sin(.pi * pow(t, 0.7))
-                    sample += self.lowpass2 * 0.9 * envelope
+                    sample += self.lowpass2 * 0.9 * sin(.pi * pow(t, 0.7))
                     self.whooshSamples -= 1
                 }
 
+                // Melodic voices
                 for i in 0..<self.voices.count where self.voices[i].remaining > 0 {
                     if self.voices[i].delay > 0 {
                         self.voices[i].delay -= 1
                         continue
                     }
                     let t = 1 - Double(self.voices[i].remaining) / Double(self.voices[i].length)
-                    let envelope = min(1, t * 60) * pow(1 - t, 2.2)
                     self.voices[i].phase += self.voices[i].frequency / rate
                     if self.voices[i].phase > 1 { self.voices[i].phase -= 1 }
                     let p = 2 * .pi * self.voices[i].phase
-                    // Sine plus a soft octave overtone sounds like a bell.
-                    sample += (sin(p) + 0.25 * sin(2 * p) * envelope) * self.voices[i].amplitude * envelope
+                    if self.voices[i].square {
+                        let envelope = min(1, t * 200) * (1 - t)
+                        sample += (sin(p) >= 0 ? 1 : -1) * self.voices[i].amplitude * envelope
+                    } else {
+                        let envelope = min(1, t * 60) * pow(1 - t, 2.2)
+                        sample += (sin(p) + 0.25 * sin(2 * p) * envelope) * self.voices[i].amplitude * envelope
+                    }
                     self.voices[i].remaining -= 1
                 }
 

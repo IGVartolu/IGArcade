@@ -21,11 +21,22 @@ enum AppSettings {
     static let navigationSounds = "navigationSounds"
     static let startupSound = "startupSound"
     static let detailLayout = "detailLayout"
+    static let navSoundStyle = "navSoundStyle"
+    static let launchSoundStyle = "launchSoundStyle"
+    static let startupSoundStyle = "startupSoundStyle"
+    static let ambientToneStyle = "ambientToneStyle"
+    static let effectStyle = "effectStyle"
+    static let previewVolume = "previewVolume"
+    static let sourceWikipedia = "sourceWikipedia"
+    static let sourceSteam = "sourceSteam"
+    static let sourceRetro = "sourceRetro"
+    static let sourceAppStore = "sourceAppStore"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
-        videoPosition, platformBadges, navigationSounds, startupSound, detailLayout,
+        videoPosition, platformBadges, navigationSounds, startupSound, detailLayout, navSoundStyle, launchSoundStyle, startupSoundStyle,
+        ambientToneStyle, effectStyle, previewVolume, sourceWikipedia, sourceSteam, sourceRetro, sourceAppStore,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.
@@ -68,6 +79,20 @@ enum DetailLayout: String, CaseIterable, Identifiable {
         case .theatre: return "Theatre"
         case .tabs: return "Tabs"
         case .panel: return "Panel"
+        }
+    }
+
+    /// What the layout shows, for the explanation under the choice in Settings.
+    var explanation: String {
+        switch self {
+        case .hero:
+            return "Big background image with the cover, title and buttons on top. Tap Trailer to play the video in that same banner. Scroll down for stats, screenshots, the description and details."
+        case .theatre:
+            return "A large video frame at the top with a play button in the middle and a full-screen button. Below it: cover, title, rating, a short description and the buttons, then stats and screenshots."
+        case .tabs:
+            return "A shorter header with cover, title and buttons, then four tabs: Overview (description and details), Trailer (plays straight away), Screenshots (a grid) and Stats. L and R on a controller switch tabs."
+        case .panel:
+            return "The background image or trailer fills the whole screen like a console store page. All info sits in a frosted panel on the right; Trailer and full screen are at the bottom left."
         }
     }
 }
