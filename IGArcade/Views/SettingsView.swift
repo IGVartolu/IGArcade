@@ -244,10 +244,12 @@ struct SettingsView: View {
                           detail: "Screenshot: the game's own picture. Colours: soft colours from the cover. Neon: a glowing grid.",
                           selection: $backgroundRaw,
                           options: BackgroundStyle.allCases.map { ($0.rawValue, shortTitle($0)) })
-                segmented("Trailer plays in",
-                          detail: "Background: behind everything. Banner: in a wide band above the covers. Carousel only.",
-                          selection: $videoPositionRaw,
-                          options: VideoPosition.allCases.map { ($0.rawValue, $0 == .background ? "Background" : "Banner") })
+                if layoutRaw == LayoutMode.carousel.rawValue {
+                    segmented("Trailer plays in",
+                              detail: "Background: behind everything. Banner: in a wide band above the covers.",
+                              selection: $videoPositionRaw,
+                              options: VideoPosition.allCases.map { ($0.rawValue, $0 == .background ? "Background" : "Banner") })
+                }
                 detailToggle("Platform badges on covers", detail: "A small console label on each cover.", isOn: $platformBadges)
                 detailToggle("Clock and battery", detail: "Time, iPad battery and controller battery in the top corner, instead of the iPad status bar.",
                              isOn: $statusBar)
@@ -270,7 +272,7 @@ struct SettingsView: View {
                                  isOn: $effectCoverColors)
                 }
             } header: {
-                Text("Background effect")
+                Text("Effects")
             }
 
             Section("Game page") {

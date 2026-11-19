@@ -141,9 +141,12 @@ extension View {
 struct TrailerButton: View {
     let game: Game
     let action: (Game) -> Void
+    /// Show a greyed-out button when there's no trailer, so the row keeps its width.
+    var keepsSpace: Bool = false
 
     var body: some View {
-        if game.videoURL != nil {
+        let hasTrailer = game.videoURL != nil
+        if hasTrailer || keepsSpace {
             Button {
                 action(game)
             } label: {
@@ -153,6 +156,9 @@ struct TrailerButton: View {
                     .padding(.vertical, 10)
             }
             .buttonStyle(FrostedButtonStyle())
+            .disabled(!hasTrailer)
+            .opacity(hasTrailer ? 1 : 0.35)
+            .accessibilityHint(hasTrailer ? "" : "No trailer for this game")
         }
     }
 }
@@ -223,6 +229,7 @@ struct GlassIconButton: View {
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
         .accessibilityLabel(label)
+        .help(label)
     }
 }
 

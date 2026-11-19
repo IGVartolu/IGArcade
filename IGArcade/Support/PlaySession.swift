@@ -52,20 +52,30 @@ enum PlaySession {
 }
 
 extension Game {
-    /// "3h 20m", "45m" or "Not yet".
+    /// "3 h 20 min", "45 min" or "Not yet" (never "m", which could be minutes or months).
     var playTimeText: String { Game.durationText(playSeconds) }
 
     static func durationText(_ seconds: Double) -> String {
-        guard seconds >= 60 else { return seconds > 0 ? "< 1m" : "Not yet" }
+        guard seconds >= 60 else { return seconds > 0 ? "< 1 min" : "Not yet" }
         let minutes = Int(seconds / 60)
         let hours = minutes / 60
-        return hours > 0 ? "\(hours)h \(minutes % 60)m" : "\(minutes)m"
+        if hours == 0 { return "\(minutes) min" }
+        return minutes % 60 == 0 ? "\(hours) h" : "\(hours) h \(minutes % 60) min"
     }
 }
 
 extension Date {
     /// "14 hours ago", "yesterday", "19 years ago": the one date style used everywhere.
     var relativeText: String { formatted(.relative(presentation: .named)) }
+
+    /// Short form for tight spaces: "just now", "31 min ago", "5 h ago", then "yesterday", "3 days ago".
+    var shortRelativeText: String {
+        let seconds = Date().timeIntervalSince(self)
+        if seconds < 60 { return "just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600)) h ago" }
+        return relativeText
+    }
 }
 
 extension Int {

@@ -80,6 +80,13 @@ struct CarouselView: View {
                     .padding(.bottom, 12)
             }
         }
+        .background(alignment: .bottom) {
+            // Keeps the title readable over artwork that has its own lettering.
+            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                .frame(height: size.height * 0.45)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Top banner (video in a wide band, covers below)
@@ -222,7 +229,7 @@ struct CarouselView: View {
             }
             .buttonStyle(.glassProminent)
             .tint(GamePalette.buttonColor(for: game))
-            TrailerButton(game: game, action: actions.trailer)
+            TrailerButton(game: game, action: actions.trailer, keepsSpace: true)
             GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
         }
     }

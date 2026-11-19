@@ -55,6 +55,12 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.24", [
+            "Add Game: name first, one-line help, details fold away until you pick a match",
+            "Picking a match finds sharp artwork straight away and sets the platform",
+            "Paste an App Store link to fill in the app ID; Save & add another; confirm before discarding changes",
+            "Home: darker scrim behind the title, clearer play time, + menu for new game or folder",
+        ]),
         ("1.23", [
             "Xbox Store as a new source: 4K posters, 4K backgrounds, screenshots and trailers",
             "Automatic artwork only uses sharp images; the gallery shows 4K, 2K and HD badges",

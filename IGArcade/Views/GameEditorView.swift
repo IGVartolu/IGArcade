@@ -41,6 +41,11 @@ struct GameEditorView: View {
     @State private var showBackdropPhotos = false
     @State private var findArtwork: ArtworkPickerView.Target?
     @State private var showOtherLaunch: Bool
+    @State private var showMoreDetails: Bool
+    @State private var isFindingArt = false
+    @State private var confirmDiscard = false
+    @State private var initialSnapshot: [String]?
+    @FocusState private var nameFocused: Bool
     @State private var isLoadingInfo = false
     @State private var infoMessage: String?
     @State private var screenshotURLs: [String]
@@ -101,6 +106,7 @@ struct GameEditorView: View {
         _releaseDate = State(initialValue: game?.releaseDate)
         _wikidataID = State(initialValue: game?.wikidataID ?? "")
         _pickedName = State(initialValue: game?.name ?? "")
+        _showMoreDetails = State(initialValue: game != nil)
         _showOtherLaunch = State(initialValue: !(game?.urlScheme ?? "").trimmed.isEmpty
                                  || !(game?.shortcutName ?? "").trimmed.isEmpty)
         _screenshotURLs = State(initialValue: game?.screenshotURLs ?? [])
@@ -131,12 +137,28 @@ struct GameEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        if isDirty { confirmDiscard = true } else { dismiss() }
+                    }
+                }
+                if game == nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Save & add another") { save(addAnother: true) }
+                            .disabled(!canSave)
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .disabled(!canSave)
                 }
+            }
+            .interactiveDismissDisabled(isDirty)
+            .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) { dismiss() }
+                Button("Keep editing", role: .cancel) {}
+            }
+            .onAppear {
+                if initialSnapshot == nil { initialSnapshot = snapshot }
             }
             .onChange(of: coverItem) { _, item in loadPhoto(item, into: .cover) }
             .onChange(of: backdropItem) { _, item in loadPhoto(item, into: .backdrop) }
@@ -254,19 +276,18 @@ struct GameEditorView: View {
             case .trailer:
                 videoSection
             case .details:
-                if game == nil {
+                gameSection
+                if showMoreDetails {
+                    detailsSection
+                } else {
                     Section {
-                        instructionCard([
-                            ("1.circle.fill", "Type the game's name. Matching games appear below it: tap the right one and genre, developer, release date, description and cover fill in by themselves."),
-                            ("2.circle.fill", "Go to How it opens and add the game's app ID. That's the only other thing needed to save."),
-                            ("sparkles", "Everything else is optional. After you save, missing artwork and info are looked up automatically."),
-                        ])
-                    } header: {
-                        Text("How to add a game")
+                        Button {
+                            withAnimation(.snappy) { showMoreDetails = true }
+                        } label: {
+                            Label("More details: genre, developer, release date, description", systemImage: "chevron.down.circle")
+                        }
                     }
                 }
-                gameSection
-                detailsSection
                 if game != nil {
                     Section {
                         Button("Delete game", role: .destructive) { confirmDelete = true }
@@ -287,15 +308,6 @@ struct GameEditorView: View {
                     .padding(.bottom, 10)
                 ForEach(EditorPage.allCases) { item in
                     pageRow(item)
-                }
-                if !canSave {
-                    Text(name.trimmed.isEmpty
-                         ? "To save, give the game a name (Details) and a way to open it (How it opens)."
-                         : "To save, add a way to open the game under How it opens.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 10)
-                        .padding(.horizontal, 6)
                 }
                 if game != nil {
                     Divider().padding(.vertical, 10)
@@ -380,7 +392,7 @@ struct GameEditorView: View {
 
     /// Small live card at the top of the sidebar: cover, name and the key details.
     private var miniPreview: some View {
-        let cover = MediaStore.image(data: coverData, key: "editor-cover", maxPixel: 300)
+        let cover = MediaStore.image(data: coverData, key: "editor-cover-\(coverData?.count ?? 0)-\(coverData?.hashValue ?? 0)", maxPixel: 300)
         let meta = [platform.trimmed, releaseDate.map { $0.formatted(.dateTime.year()) } ?? "", genre.trimmed]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
@@ -417,10 +429,15 @@ struct GameEditorView: View {
     // MARK: - Game
 
     private var gameSection: some View {
-        Section("Game") {
+        Section {
             TextField("Name", text: $name)
                 .textInputAutocapitalization(.words)
                 .font(.title3.weight(.semibold))
+                .focused($nameFocused)
+                .onAppear {
+                    guard game == nil else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { nameFocused = true }
+                }
             if showsSuggestions {
                 if isSuggesting && suggestions.isEmpty {
                     HStack(spacing: 8) {
@@ -451,10 +468,10 @@ struct GameEditorView: View {
                     }
                 }
             }
-            if isLoadingInfo {
+            if isLoadingInfo || isFindingArt {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Filling in details…").foregroundStyle(.secondary)
+                    Text(isLoadingInfo ? "Filling in details…" : "Finding sharp artwork…").foregroundStyle(.secondary)
                 }
                 .font(.subheadline)
             } else if let infoMessage, !showsSuggestions {
@@ -477,6 +494,9 @@ struct GameEditorView: View {
             Toggle(isOn: $isFavorite) {
                 Label("Favourite", systemImage: "heart")
             }
+        } header: {
+            Text(game == nil ? "Type a name and pick a match: the rest fills in." : "Game")
+                .textCase(nil)
         }
     }
 
@@ -514,7 +534,7 @@ struct GameEditorView: View {
         } header: {
             Text("Details")
         } footer: {
-            Text("Shown on the game's detail screen. Find game fills these in from Wikipedia; you can change everything here.")
+            Text("Filled in automatically. You can change anything here.")
         }
     }
 
@@ -566,6 +586,7 @@ struct GameEditorView: View {
         name = candidate.title
         pickedName = candidate.title
         suggestions = []
+        withAnimation(.snappy) { showMoreDetails = true }
         loadInfo(candidate)
     }
 
@@ -582,15 +603,122 @@ struct GameEditorView: View {
                 if let first = info.developers.first { developer = first }
                 if let first = info.publishers.first { publisher = first }
                 if let text = info.description, !text.isEmpty { appDescription = text }
-                if platform.trimmed.isEmpty, let first = info.platforms.first { platform = first }
-                if coverData == nil, let data = await AppStoreSearch.download(info.imageURL) {
-                    coverData = ImageProcessor.coverData(from: data)
+                if platform.trimmed.isEmpty, let best = bestPlatform(info.platforms, summary: candidate.summary) {
+                    platform = best
                 }
-                infoMessage = "Filled in from Wikipedia: \(info.title)."
+                infoMessage = "Filled in: \(info.title)."
             } catch {
                 infoMessage = "Couldn't get game info. Check your connection and try again."
             }
             isLoadingInfo = false
+            await findArtwork(for: name.trimmed)
+        }
+    }
+
+    /// The platform the match is known for: the one in its subtitle ("2001 video game for Xbox"),
+    /// else the first one IG Arcade knows, else the first listed.
+    private func bestPlatform(_ platforms: [String], summary: String) -> String? {
+        let text = summary.lowercased()
+        let known = Platforms.suggestions.sorted { $0.count > $1.count }
+        if let named = known.first(where: { text.contains($0.lowercased()) }) { return named }
+        if let listed = platforms.first(where: { name in known.contains { Platforms.key($0) == Platforms.key(name) } }) {
+            return listed
+        }
+        return platforms.first
+    }
+
+    /// Sharp cover and background for the picked game, so the preview shows it straight away.
+    private func findArtwork(for title: String) async {
+        guard !title.isEmpty, coverData == nil || backdropData == nil else { return }
+        isFindingArt = true
+        let found = await ArtworkFinder.search(name: title, platform: platform, includeAppStore: false)
+        let order = ["Xbox", "Steam", "Nintendo", "Retro", "Wikipedia"]
+        func urls(_ shapes: [ArtworkCandidate.Shape]) -> [String] {
+            found.filter { shapes.contains($0.shape) }
+                .sorted { (order.firstIndex(of: $0.source) ?? 9) < (order.firstIndex(of: $1.source) ?? 9) }
+                .flatMap { [$0.url] + ($0.fallbackURL.map { [$0] } ?? []) }
+        }
+        if coverData == nil, let data = await ImageQuality.firstSharp(urls([.tall, .square]), background: false) {
+            coverData = ImageProcessor.coverData(from: data, maxDimension: 1200)
+        }
+        if backdropData == nil, let data = await ImageQuality.firstSharp(urls([.wide]), background: true) {
+            backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
+        }
+        isFindingArt = false
+    }
+
+    /// Paste an App Store link in the App ID field: the app ID is looked up from the link.
+    private func handleAppStoreLink(_ text: String) {
+        guard text.contains("apps.apple.com") || text.contains("itunes.apple.com"),
+              let range = text.range(of: "/id([0-9]+)", options: .regularExpression),
+              let id = Int(text[range].dropFirst(3)) else { return }
+        ipaMessage = "Looking up the App Store link…"
+        Task {
+            if let app = try? await AppStoreSearch.lookup(id: id) {
+                bundleID = app.bundleId
+                if name.trimmed.isEmpty { name = app.trackName }
+                if platform.trimmed.isEmpty { platform = "iOS" }
+                ipaMessage = "Found \(app.trackName) on the App Store."
+            } else {
+                bundleID = ""
+                ipaMessage = "Couldn't find that App Store link. Check it and try again."
+            }
+        }
+    }
+
+    // MARK: - Unsaved changes
+
+    /// Everything you can change, to tell whether Cancel would lose something.
+    private var snapshot: [String] {
+        [name, platform, String(isFavorite), bundleID, urlScheme, shortcutName,
+         String(coverData?.count ?? -1), String(backdropData?.count ?? -1), previewVideoURL, localVideoName,
+         genre, developer, publisher, appDescription, releaseDate.map { String($0.timeIntervalSince1970) } ?? "",
+         folderIDs.sorted().joined(separator: ","), screenshotURLs.joined(separator: ",")]
+    }
+
+    private var isDirty: Bool {
+        guard let initialSnapshot else { return false }
+        return snapshot != initialSnapshot
+    }
+
+    /// After "Save & add another": a blank form for the next game (folders are kept).
+    private func resetForNextGame(after savedName: String) {
+        name = ""
+        platform = ""
+        isFavorite = false
+        bundleID = ""
+        urlScheme = ""
+        shortcutName = ""
+        coverData = nil
+        backdropData = nil
+        previewVideoURL = ""
+        localVideoName = ""
+        linkedApp = nil
+        genre = ""
+        developer = ""
+        publisher = ""
+        appDescription = ""
+        releaseDate = nil
+        wikidataID = ""
+        screenshotURLs = []
+        searchTerm = ""
+        suggestions = []
+        pickedName = ""
+        pickedID = nil
+        ipaMessage = nil
+        videoMessage = nil
+        coverItem = nil
+        backdropItem = nil
+        videoItem = nil
+        showMoreDetails = false
+        showOtherLaunch = false
+        page = nil
+        saved = false
+        infoMessage = "Saved \(savedName). Now add the next game."
+        initialSnapshot = nil
+        DispatchQueue.main.async {
+            initialSnapshot = snapshot
+            nameFocused = true
         }
     }
 
@@ -959,22 +1087,13 @@ struct GameEditorView: View {
     private var launchSection: some View {
         Group {
             Section {
-                instructionCard([
-                    ("1.circle.fill", "Tap Read from IPA file and choose the game's .ipa. The app ID is filled in for you, plus the name and icon if they're empty."),
-                    ("2.circle.fill", "No IPA at hand? Copy the app ID from the app's info in FlareStore and paste it below. It looks like com.company.game."),
-                    ("checkmark.circle.fill", "That's it. IG Arcade opens the game directly with its app ID."),
-                ])
-            } header: {
-                Text("What to fill in")
-            }
-
-            Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("App ID", systemImage: "bolt.fill").font(.subheadline.weight(.semibold))
-                    TextField("com.company.game", text: $bundleID)
+                    Label("App", systemImage: "bolt.fill").font(.subheadline.weight(.semibold))
+                    TextField("App ID (com.company.game) or an App Store link", text: $bundleID)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.body.monospaced())
+                        .onChange(of: bundleID) { _, value in handleAppStoreLink(value) }
                     installedStatus
                 }
                 Button {
@@ -1001,7 +1120,10 @@ struct GameEditorView: View {
                     }
                 }
             } header: {
-                Text("App ID (needed)")
+                Text("Choose how it opens (app, shortcut or link)")
+                    .textCase(nil)
+            } footer: {
+                Text("For an app: read the ID from the game's IPA file, or paste its App Store link.")
             }
 
             Section {
@@ -1032,8 +1154,8 @@ struct GameEditorView: View {
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Other ways to open it")
-                        Text("Optional. Only needed if the app ID doesn't work.")
+                        Text("Shortcut or link")
+                        Text("Use these if the game doesn't open as an app.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1062,7 +1184,7 @@ struct GameEditorView: View {
 
     // MARK: - Save
 
-    private func save() {
+    private func save(addAnother: Bool = false) {
         let target: Game
         if let game {
             target = game
@@ -1100,7 +1222,13 @@ struct GameEditorView: View {
         if coverChanged { GamePalette.invalidate(target) }
         try? context.save()
         saved = true
-        dismiss()
+        if addAnother {
+            let savedName = target.name
+            Task { await MediaFetcher.refresh(target) }
+            resetForNextGame(after: savedName)
+        } else {
+            dismiss()
+        }
     }
 
     private func deleteGame() {

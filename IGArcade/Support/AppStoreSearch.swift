@@ -46,6 +46,11 @@ enum AppStoreSearch {
     }
 
     /// Looks up one app by bundle ID.
+    /// The app behind an App Store link (apps.apple.com/…/id123456789).
+    static func lookup(id: Int) async throws -> AppStoreApp? {
+        try await fetch("https://itunes.apple.com/lookup", query: ["id": String(id), "country": country]).first
+    }
+
     static func lookup(bundleID: String) async throws -> AppStoreApp? {
         try await fetch("https://itunes.apple.com/lookup", query: ["bundleId": bundleID, "country": country]).first
     }

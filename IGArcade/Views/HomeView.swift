@@ -472,22 +472,6 @@ struct HomeView: View {
                 }
             }
 
-            Menu {
-                Picker("Interface", selection: $layoutRaw) {
-                    ForEach(LayoutMode.allCases) { mode in
-                        Label(mode.title, systemImage: mode.icon).tag(mode.rawValue)
-                    }
-                }
-            } label: {
-                Image(systemName: layout.icon)
-                    .font(.system(size: (17) * ui, weight: .semibold))
-                    .frame(width: 30 * ui, height: 30 * ui)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .accessibilityLabel("Interface")
-
             GlassIconButton(symbol: "chart.bar.fill", label: "Stats") { showStats = true }
                 .sheet(isPresented: $showStats) {
                     NavigationStack {
@@ -501,7 +485,19 @@ struct HomeView: View {
                     }
                     .environment(\.platformLogos, logoImages)
                 }
-            GlassIconButton(symbol: "plus", label: "Add game") { sheet = .add }
+            Menu {
+                Button("New game", systemImage: "gamecontroller.fill") { sheet = .add }
+                Button("New folder", systemImage: "folder.badge.plus") { sheet = .folder(nil, nil) }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: (17) * ui, weight: .semibold))
+                    .frame(width: 30 * ui, height: 30 * ui)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("Add")
+            .help("New game or folder")
             GlassIconButton(symbol: "gearshape.fill", label: "Settings") { showSettings = true }
         }
     }

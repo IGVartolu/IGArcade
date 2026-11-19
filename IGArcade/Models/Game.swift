@@ -133,9 +133,9 @@ final class Game {
     /// "Played 3 times · 2 hours ago" or "Never played".
     var playSummary: String {
         guard let lastPlayed else { return "Never played" }
-        if playSeconds >= 60 { return "\(playTimeText) · \(lastPlayed.relativeText)" }
+        if playSeconds >= 60 { return "Played \(playTimeText) · \(lastPlayed.shortRelativeText)" }
         let times = playCount == 1 ? "once" : (playCount == 2 ? "twice" : "\(playCount) times")
-        return "Played \(times) · \(lastPlayed.relativeText)"
+        return "Played \(times) · \(lastPlayed.shortRelativeText)"
     }
 
     static func shortcutURL(for shortcutName: String) -> URL? {
