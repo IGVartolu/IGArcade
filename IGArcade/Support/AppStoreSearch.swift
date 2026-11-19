@@ -113,25 +113,38 @@ enum MediaFetcher {
         let useSteam = source(AppSettings.sourceSteam, default: true)
         let useRetro = source(AppSettings.sourceRetro, default: true)
         let useNintendo = source(AppSettings.sourceNintendo, default: true)
+        let useXbox = source(AppSettings.sourceXbox, default: true)
+        let platformKey = Platforms.key(game.platform)
+        let isNintendo = ["switch", "nintendo", "wii", "gamecube", "game boy", "snes", "nes", "3ds", "ds"]
+            .contains { platformKey.contains($0) }
+        let isSony = platformKey.contains("playstation") || platformKey.hasPrefix("ps")
 
+        // Artwork candidates per source; the sharpest sources are tried first at the end.
+        var xboxCovers: [String] = [], xboxBackgrounds: [String] = []
+        var steamCovers: [String] = [], steamBackgrounds: [String] = []
+        var nintendoCovers: [String] = [], nintendoBackgrounds: [String] = []
+        var appCovers: [String] = [], appBackgrounds: [String] = []
+        var wikiCovers: [String] = []
+        func setTrailer(_ url: String?) {
+            if game.previewVideoURL.isEmpty, game.localVideoName.isEmpty, let url, !url.isEmpty { game.previewVideoURL = url }
+        }
+
+        // App Store: details, icon, screenshots and preview video for games with an App Store app ID.
         if useAppStore, !bundle.isEmpty, let app = try? await AppStoreSearch.lookup(bundleID: bundle) {
             game.apply(app, overwrite: false)
-            if game.coverData == nil, let data = await AppStoreSearch.download(app.artworkUrl512) {
-                game.coverData = ImageProcessor.coverData(from: data)
-                GamePalette.invalidate(game)
+            if let icon = app.artworkUrl512 {
+                appCovers.append(icon.replacingOccurrences(of: "512x512bb", with: "1024x1024bb"))
             }
-            if game.backdropData == nil, let data = await AppStoreSearch.download(app.bestScreenshot) {
-                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
-            }
+            appBackgrounds += app.screenshots
         }
-        if useAppStore, game.previewVideoURL.isEmpty, game.appStoreID > 0,
-           let video = await AppStoreSearch.previewVideoURL(appID: game.appStoreID) {
-            game.previewVideoURL = video
+        if useAppStore, game.appStoreID > 0, game.previewVideoURL.isEmpty, game.localVideoName.isEmpty {
+            setTrailer(await AppStoreSearch.previewVideoURL(appID: game.appStoreID))
         }
+
         // Release date, genre, developer, publisher and description from Wikipedia/Wikidata.
         var tryAgainLater = false
         let missingInfo = game.releaseDate == nil || game.genre.trimmed.isEmpty || game.appDescription.trimmed.isEmpty
-        if useWikipedia, missingInfo {
+        if useWikipedia, missingInfo || game.coverData == nil {
             do {
                 let info: GameInfo?
                 if !game.wikidataID.isEmpty {
@@ -141,16 +154,14 @@ enum MediaFetcher {
                 }
                 if let info {
                     game.apply(info, overwrite: false)
-                    if game.coverData == nil, let data = await AppStoreSearch.download(info.imageURL) {
-                        game.coverData = ImageProcessor.coverData(from: data)
-                        GamePalette.invalidate(game)
-                    }
+                    if let image = info.imageURL { wikiCovers.append(image) }
                 }
             } catch {
                 // Offline or Wikimedia busy: don't mark as checked, so it's tried again next time.
                 tryAgainLater = true
             }
         }
+
         // Steam: sharp cover, 4K background, screenshots, trailer and info for games also on PC.
         if useSteam, let steam = await SteamSource.lookup(name: game.name) {
             if game.releaseDate == nil { game.releaseDate = steam.releaseDate }
@@ -159,19 +170,26 @@ enum MediaFetcher {
             if game.publisher.trimmed.isEmpty, let first = steam.publishers.first { game.publisher = first }
             if game.appDescription.trimmed.isEmpty, let text = steam.description { game.appDescription = text }
             if game.screenshotURLs.isEmpty { game.screenshotURLs = steam.screenshots }
-            if game.previewVideoURL.isEmpty, game.localVideoName.isEmpty, let trailer = steam.trailerURL {
-                game.previewVideoURL = trailer
-            }
-            if game.coverData == nil, let data = await AppStoreSearch.download(steam.coverURL) {
-                game.coverData = ImageProcessor.coverData(from: data, maxDimension: 1200)
-                GamePalette.invalidate(game)
-            }
-            if game.backdropData == nil, let data = await AppStoreSearch.download(steam.backgroundURL) {
-                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
-            }
+            setTrailer(steam.trailerURL)
+            steamCovers.append(steam.coverURL)
+            steamBackgrounds.append(steam.backgroundURL)
+            steamBackgrounds += steam.screenshots.prefix(2)
         }
+
+        // Xbox Store: 4K art, trailer and info for Xbox and PC games.
+        if useXbox, !isNintendo, !isSony, let xbox = await XboxSource.lookup(name: game.name) {
+            if game.releaseDate == nil { game.releaseDate = xbox.releaseDate }
+            if game.genre.trimmed.isEmpty, let value = xbox.genre { game.genre = value }
+            if game.developer.trimmed.isEmpty, let value = xbox.developer { game.developer = value }
+            if game.publisher.trimmed.isEmpty, let value = xbox.publisher { game.publisher = value }
+            if game.appDescription.trimmed.isEmpty, let text = xbox.description { game.appDescription = text }
+            if game.screenshotURLs.isEmpty { game.screenshotURLs = xbox.screenshots }
+            setTrailer(xbox.trailerURL)
+            xboxCovers += [xbox.posterURL, xbox.boxArtURL].compactMap { $0 }
+            xboxBackgrounds += [xbox.heroURL].compactMap { $0 } + xbox.screenshots.prefix(2)
+        }
+
         // Nintendo eShop: info and official artwork for Switch and Switch 2 games.
-        let platformKey = Platforms.key(game.platform)
         if useNintendo, platformKey.isEmpty || platformKey.contains("switch"),
            let eshop = await NintendoSource.lookup(name: game.name, platform: game.platform) {
             if game.platform.trimmed.isEmpty { game.platform = eshop.system }
@@ -180,26 +198,43 @@ enum MediaFetcher {
             if game.genre.trimmed.isEmpty, !eshop.genres.isEmpty { game.genre = eshop.genres.prefix(2).joined(separator: ", ") }
             if game.appDescription.trimmed.isEmpty, let text = eshop.description { game.appDescription = text }
             if game.ageRating.trimmed.isEmpty, let value = eshop.ageRating { game.ageRating = value }
-            if game.backdropData == nil, let data = await AppStoreSearch.download(eshop.wideImageURL) {
-                game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
-            }
-            if game.coverData == nil, let data = await AppStoreSearch.download(eshop.squareImageURL) {
-                game.coverData = ImageProcessor.coverData(from: data)
-                GamePalette.invalidate(game)
-            }
+            // The largest sizes Nintendo publishes: 1600 px banners and 800 px square art.
+            if let wide = eshop.wideImageURL { nintendoBackgrounds += [nintendoSize(wide, "1600w"), wide] }
+            if let square = eshop.squareImageURL { nintendoCovers += [nintendoSize(square, "800w"), square] }
         }
-        // Retro covers (Libretro) for NES to PS2 games, when cover or background is still missing.
+
+        // Pick the first sharp image, best sources first.
+        if game.coverData == nil,
+           let data = await ImageQuality.firstSharp(xboxCovers + steamCovers + nintendoCovers + appCovers + wikiCovers,
+                                                    background: false) {
+            game.coverData = ImageProcessor.coverData(from: data, maxDimension: 1200)
+            GamePalette.invalidate(game)
+        }
+        if game.backdropData == nil,
+           let data = await ImageQuality.firstSharp(xboxBackgrounds + steamBackgrounds + nintendoBackgrounds + appBackgrounds,
+                                                    background: true) {
+            game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
+        }
+
+        // Retro covers (Libretro) for NES to PS2 games, when still missing and sharp enough.
         if useRetro, game.coverData == nil || game.backdropData == nil, RetroSource.supports(platform: game.platform) {
             let art = await RetroSource.lookup(names: [game.name], platform: game.platform)
-            if game.coverData == nil, let data = art.cover {
+            if game.coverData == nil, let data = art.cover,
+               let size = ImageQuality.pixelSize(of: data), ImageQuality.isSharpCover(size) {
                 game.coverData = ImageProcessor.coverData(from: data)
                 GamePalette.invalidate(game)
             }
-            if game.backdropData == nil, let data = art.shot {
+            if game.backdropData == nil, let data = art.shot,
+               let size = ImageQuality.pixelSize(of: data), ImageQuality.isSharpBackground(size) {
                 game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
             }
         }
         if !tryAgainLater { game.mediaCheckedAt = .now }
         try? game.modelContext?.save()
+    }
+
+    /// Nintendo image names end in the width ("_image500w.jpg"); larger widths often exist.
+    private static func nintendoSize(_ url: String, _ width: String) -> String {
+        url.replacingOccurrences(of: "[0-9]+w(\\.[a-zA-Z]+)$", with: width + "$1", options: .regularExpression)
     }
 }

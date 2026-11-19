@@ -18,6 +18,7 @@ struct GameDetailView: View {
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
 
     @State private var showEditor = false
+    @State private var editArtwork = false
     @State private var deleted = false
     @State private var expanded = false
     @State private var isRefreshing = false
@@ -64,7 +65,7 @@ struct GameDetailView: View {
                 .padding(.top, 12)
         }
         .sheet(isPresented: $showEditor) {
-            GameEditorView(game: game) {
+            GameEditorView(game: game, startOnArtwork: editArtwork) {
                 deleted = true
                 dismiss()
             }
@@ -140,7 +141,14 @@ struct GameDetailView: View {
             if includeTrailer {
                 trailerToggle
             }
-            GlassIconButton(symbol: "pencil", label: "Edit") { showEditor = true }
+            GlassIconButton(symbol: "photo.on.rectangle", label: "Change artwork") {
+                editArtwork = true
+                showEditor = true
+            }
+            GlassIconButton(symbol: "pencil", label: "Edit") {
+                editArtwork = false
+                showEditor = true
+            }
         }
     }
 

@@ -32,6 +32,7 @@ enum AppSettings {
     static let sourceRetro = "sourceRetro"
     static let sourceAppStore = "sourceAppStore"
     static let sourceNintendo = "sourceNintendo"
+    static let sourceXbox = "sourceXbox"
     static let effectCoverColors = "effectCoverColors"
     static let statusBar = "statusBar"
     static let continueRow = "continueRow"
@@ -42,7 +43,7 @@ enum AppSettings {
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
         videoPosition, platformBadges, navigationSounds, startupSound, detailLayout, navSoundStyle, launchSoundStyle, startupSoundStyle,
-        ambientToneStyle, effectStyle, previewVolume, sourceWikipedia, sourceSteam, sourceRetro, sourceAppStore, sourceNintendo, effectCoverColors, statusBar, continueRow, trailerIgnoresSilent, uiVolume,
+        ambientToneStyle, effectStyle, previewVolume, sourceWikipedia, sourceSteam, sourceRetro, sourceAppStore, sourceNintendo, sourceXbox, effectCoverColors, statusBar, continueRow, trailerIgnoresSilent, uiVolume,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.

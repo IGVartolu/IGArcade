@@ -85,6 +85,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.sourceRetro) private var sourceRetro = true
     @AppStorage(AppSettings.sourceAppStore) private var sourceAppStore = false
     @AppStorage(AppSettings.sourceNintendo) private var sourceNintendo = true
+    @AppStorage(AppSettings.sourceXbox) private var sourceXbox = true
     @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
     @AppStorage(AppSettings.statusBar) private var statusBar = true
     @AppStorage(AppSettings.continueRow) private var continueRow = false
@@ -489,7 +490,7 @@ struct SettingsView: View {
         Form {
             Section {
                 detailToggle("Get game info automatically",
-                             detail: "Fills in what's missing for each game from the sources below. What you typed is never overwritten. Only game names are sent.",
+                             detail: "Fills in what's missing for each game from the sources below. Only sharp artwork is used (at least 800 px for covers, 1600 px wide for backgrounds). What you typed is never overwritten. Only game names are sent.",
                              isOn: $autoMedia)
                 Button {
                     Task { await refreshAllMedia() }
@@ -519,6 +520,8 @@ struct SettingsView: View {
             Section("Sources") {
                 detailToggle("Wikipedia", detail: "Release date, genre, developer, publisher, description and cover. Works for most console games.",
                              isOn: $sourceWikipedia)
+                detailToggle("Xbox Store", detail: "4K poster and background, 4K screenshots, trailer, description, developer and release date for Xbox and PC games.",
+                             isOn: $sourceXbox)
                 detailToggle("Steam", detail: "Sharp cover, 4K background, screenshots and trailer, for games that are also sold on PC.",
                              isOn: $sourceSteam)
                 detailToggle("Nintendo eShop (Switch & Switch 2)", detail: "Official artwork, description, release date, publisher, genre and PEGI rating.",

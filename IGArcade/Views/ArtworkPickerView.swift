@@ -27,6 +27,8 @@ struct ArtworkPickerView: View {
     @State private var picking: String?
     @State private var message: String?
     @State private var web: WebImageSearch.Engine?
+    @State private var sizes: [String: CGSize] = [:]
+    @State private var sharpOnly = true
 
     init(name: String, platform: String, target: Target, onPick: @escaping (Data) -> Void,
          onSkip: (() -> Void)? = nil) {
@@ -40,8 +42,23 @@ struct ArtworkPickerView: View {
 
     private var preferredShape: ArtworkCandidate.Shape { target == .cover ? .tall : .wide }
 
+    private var minimumSide: CGFloat {
+        target == .background ? ImageQuality.minimumBackground : ImageQuality.minimumCover
+    }
+
+    private func isSmall(_ candidate: ArtworkCandidate) -> Bool {
+        guard let size = sizes[candidate.url] else { return false }
+        return max(size.width, size.height) < minimumSide
+    }
+
+    private var hiddenSmall: Int {
+        sharpOnly ? results.filter { !failed.contains($0.url) && isSmall($0) }.count : 0
+    }
+
     private var visible: [ArtworkCandidate] {
-        results.filter { !failed.contains($0.url) && (sourceFilter == nil || $0.source == sourceFilter) }
+        results.filter {
+            !failed.contains($0.url) && (sourceFilter == nil || $0.source == sourceFilter) && !(sharpOnly && isSmall($0))
+        }
     }
 
     private var best: [ArtworkCandidate] { visible.filter { $0.shape == preferredShape } }
@@ -54,6 +71,16 @@ struct ArtworkPickerView: View {
                     searchBar
                     webRow
                     sourceChips
+                    Toggle(isOn: $sharpOnly) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sharp images only").font(.subheadline.weight(.semibold))
+                            Text(hiddenSmall > 0
+                                 ? "\(hiddenSmall.counted("small image")) hidden (under \(Int(minimumSide)) px)."
+                                 : "Hides images under \(Int(minimumSide)) px, so nothing looks blurry.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     if let message {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -180,7 +207,9 @@ struct ArtworkPickerView: View {
                     Button {
                         pick(candidate)
                     } label: {
-                        ArtworkTile(candidate: candidate, isPicking: picking == candidate.url) {
+                        ArtworkTile(candidate: candidate, isPicking: picking == candidate.url,
+                                    size: sizes[candidate.url], minimumSide: minimumSide,
+                                    onSize: { sizes[candidate.url] = $0 }) {
                             failed.insert(candidate.url)
                         }
                     }
@@ -228,6 +257,9 @@ struct ArtworkPickerView: View {
 private struct ArtworkTile: View {
     let candidate: ArtworkCandidate
     let isPicking: Bool
+    var size: CGSize?
+    var minimumSide: CGFloat = 800
+    var onSize: (CGSize) -> Void = { _ in }
     let onFail: () -> Void
 
     @State private var image: UIImage?
@@ -264,6 +296,18 @@ private struct ArtworkTile: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
             }
+            .overlay(alignment: .topTrailing) {
+                if let size {
+                    let sharp = max(size.width, size.height) >= minimumSide
+                    Label(ImageQuality.label(for: size), systemImage: sharp ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(sharp ? Color.black.opacity(0.6) : Color.orange.opacity(0.85), in: Capsule())
+                        .padding(6)
+                }
+            }
             .overlay {
                 if isPicking {
                     ZStack {
@@ -277,11 +321,18 @@ private struct ArtworkTile: View {
             .contentShape(Rectangle())
             .task(id: candidate.url) {
                 var loaded = await MediaStore.remoteImage(candidate.url, maxPixel: 700)
+                var source = candidate.url
                 if loaded == nil, let fallback = candidate.fallbackURL {
                     loaded = await MediaStore.remoteImage(fallback, maxPixel: 700)
+                    source = fallback
                 }
                 guard !Task.isCancelled else { return }
-                if let loaded { image = loaded } else { onFail() }
+                if let loaded {
+                    image = loaded
+                    if let pixels = MediaStore.remotePixelSize(source) { onSize(pixels) }
+                } else {
+                    onFail()
+                }
             }
     }
 }

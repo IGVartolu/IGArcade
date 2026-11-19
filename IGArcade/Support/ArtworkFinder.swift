@@ -18,7 +18,7 @@ struct ArtworkCandidate: Identifiable, Hashable {
 /// Steam, Nintendo (eShop Europe), Wikipedia, Libretro (retro consoles) and, if switched on, the App Store.
 /// No keys needed; only the game name is sent.
 enum ArtworkFinder {
-    static let sources = ["Steam", "Nintendo", "Wikipedia", "Retro", "App Store"]
+    static let sources = ["Xbox", "Steam", "Nintendo", "Wikipedia", "Retro", "App Store"]
 
     static func search(name: String, platform: String, includeAppStore: Bool) async -> [ArtworkCandidate] {
         let query = name.trimmed
@@ -28,6 +28,7 @@ enum ArtworkFinder {
             group.addTask { await nintendo(query) }
             group.addTask { await wikipedia(query) }
             group.addTask { await retro(query, platform: platform) }
+            group.addTask { await xbox(query) }
             if includeAppStore { group.addTask { await appStore(query) } }
             var all: [ArtworkCandidate] = []
             for await part in group { all += part }
@@ -77,6 +78,26 @@ enum ArtworkFinder {
             }
         }
         return result
+    }
+
+    // MARK: - Xbox
+
+    private static func xbox(_ name: String) async -> [ArtworkCandidate] {
+        guard let result = await XboxSource.lookup(name: name) else { return [] }
+        var items: [ArtworkCandidate] = []
+        if let poster = result.posterURL {
+            items.append(ArtworkCandidate(url: poster, source: "Xbox", label: "\(result.title) · Poster", shape: .tall))
+        }
+        if let hero = result.heroURL {
+            items.append(ArtworkCandidate(url: hero, source: "Xbox", label: "\(result.title) · Hero 4K", shape: .wide))
+        }
+        if let box = result.boxArtURL {
+            items.append(ArtworkCandidate(url: box, source: "Xbox", label: "\(result.title) · Box art", shape: .square))
+        }
+        for (index, shot) in result.screenshots.enumerated() {
+            items.append(ArtworkCandidate(url: shot, source: "Xbox", label: "Screenshot \(index + 1)", shape: .wide))
+        }
+        return items
     }
 
     // MARK: - Nintendo

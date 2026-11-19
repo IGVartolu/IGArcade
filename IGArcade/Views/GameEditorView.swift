@@ -78,7 +78,8 @@ struct GameEditorView: View {
 
     private let platformSuggestions = Platforms.suggestions
 
-    init(game: Game?, onDeleted: (() -> Void)? = nil) {
+    init(game: Game?, startOnArtwork: Bool = false, onDeleted: (() -> Void)? = nil) {
+        _page = State(initialValue: startOnArtwork ? .art : nil)
         self.game = game
         self.onDeleted = onDeleted
         _name = State(initialValue: game?.name ?? "")
@@ -239,6 +240,14 @@ struct GameEditorView: View {
         Form {
             switch currentPage {
             case .art:
+                Section {
+                    Label {
+                        Text("IG Arcade tries to find the best quality image by itself. For the best result it's recommended to search for the picture yourself and add it manually: tap an image below, then Find online, Photos or Files.")
+                            .font(.subheadline)
+                    } icon: {
+                        Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
+                    }
+                }
                 coverSection
                 backdropSection
                 screenshotsSection

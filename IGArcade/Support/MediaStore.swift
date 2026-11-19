@@ -116,6 +116,16 @@ enum MediaStore {
         return image
     }
 
+    /// Full pixel size of a remote image that remoteImage(_:) has already downloaded.
+    static func remotePixelSize(_ urlString: String) -> CGSize? {
+        let file = cacheDirectory.appendingPathComponent(hash(urlString) + ".img")
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
     private static func hash(_ string: String) -> String {
         SHA256.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
     }
