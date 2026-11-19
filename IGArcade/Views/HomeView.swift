@@ -66,6 +66,7 @@ struct HomeView: View {
     @State private var focusedGame: Game?
     /// Bumped when the detail screen closes so the home preview restarts.
     @State private var previewToken = 0
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     private var layout: LayoutMode { LayoutMode(rawValue: layoutRaw) ?? .carousel }
 
@@ -155,7 +156,8 @@ struct HomeView: View {
                              previewToken: previewToken,
                              effectStyle: themeEffectStyle,
                              effectCoverColors: effectCoverColors,
-                             effectColors: themeEffectColors)
+                             effectColors: themeEffectColors,
+                             effectsPaused: lowPower || trailerGame != nil || detailGame != nil)
                 .animation(.easeInOut(duration: 0.6), value: filter)
 
             VStack(spacing: 0) {
@@ -225,6 +227,10 @@ struct HomeView: View {
             if phase == .active { recordPlayTime() }
         }
         .onAppear { recordPlayTime() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: DispatchQueue.main)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
         .task {
             // Once per start: remove media files that no game uses.
             // Read straight from the database; skip entirely if that fails, so nothing in use is deleted.
@@ -453,6 +459,8 @@ struct HomeView: View {
         HStack(spacing: 10) {
             if statusBar {
                 StatusCluster()
+                    .fixedSize()
+                    .layoutPriority(3)
                     .id(controller.isConnected)
                     .padding(.trailing, 4)
             }

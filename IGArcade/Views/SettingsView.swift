@@ -77,6 +77,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.sourceNintendo) private var sourceNintendo = true
     @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
     @AppStorage(AppSettings.statusBar) private var statusBar = true
+    @AppStorage(AppSettings.continueRow) private var continueRow = false
 
     @State private var page: SettingsPage? = .appearance
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -222,10 +223,11 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 Toggle("Platform badges on covers", isOn: $platformBadges)
                 Toggle("Clock and battery on the home screen", isOn: $statusBar)
+                Toggle("Continue playing row", isOn: $continueRow)
             } header: {
                 Text("Look")
             } footer: {
-                Text("Background: the game's screenshot, colours from its cover, or a neon grid. Video position applies to the Console carousel. Clock and battery shows the time, the iPad's battery and each controller's battery in the top corner, instead of the iPad status bar.")
+                Text("Background: the game's screenshot, colours from its cover, or a neon grid. Video position applies to the Console carousel. Clock and battery shows the time, the iPad's battery and each controller's battery in the top corner, instead of the iPad status bar. Continue playing adds a row of recently played games under the Console carousel.")
             }
 
             Section {

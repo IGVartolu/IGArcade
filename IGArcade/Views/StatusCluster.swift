@@ -24,7 +24,9 @@ struct StatusCluster: View {
                 Text(context.date, format: .dateTime.hour().minute())
                     .font(.headline.weight(.semibold))
                     .monospacedDigit()
+                    .lineLimit(1)
             }
+            .fixedSize()
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
@@ -85,6 +87,7 @@ private struct BatteryLabel: View {
                 Text("\(Int((level * 100).rounded()))%")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
+                    .lineLimit(1)
             }
         }
     }

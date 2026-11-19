@@ -17,6 +17,12 @@ struct CarouselView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @State private var selectedIndex = 0
+    @AppStorage(AppSettings.continueRow) private var showContinueRow = false
+
+    /// Height of the Continue playing cards; leaves room for the covers on small screens.
+    private func continueRowHeight(_ size: CGSize) -> CGFloat {
+        max(70, min(size.height * 0.14, 120))
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -47,7 +53,9 @@ struct CarouselView: View {
     // MARK: - Full background (video behind everything)
 
     private func backgroundLayout(size: CGSize) -> some View {
-        let tileHeight = max(120, min(size.height * 0.55, 440 * ui))
+        let tileHeight = showContinueRow
+            ? max(110, min(size.height * 0.42, 400 * ui))
+            : max(120, min(size.height * 0.55, 440 * ui))
 
         return VStack(spacing: 14) {
             Spacer(minLength: 0)
@@ -67,6 +75,10 @@ struct CarouselView: View {
                 .padding(.horizontal)
             }
             Spacer(minLength: 0)
+            if showContinueRow {
+                ContinueRow(games: games, height: continueRowHeight(size), actions: actions)
+                    .padding(.bottom, 12)
+            }
         }
     }
 
@@ -74,8 +86,10 @@ struct CarouselView: View {
 
     private func bannerLayout(size: CGSize) -> some View {
         let horizontalPadding: CGFloat = size.width > 700 ? 28 : 16
-        let bannerHeight = max(200, size.height * 0.58)
-        let tileHeight = max(100, min(size.height * 0.30, 300 * ui))
+        let bannerHeight = showContinueRow ? max(200, size.height * 0.48) : max(200, size.height * 0.58)
+        let tileHeight = showContinueRow
+            ? max(90, min(size.height * 0.22, 260 * ui))
+            : max(100, min(size.height * 0.30, 300 * ui))
 
         return VStack(spacing: 12) {
             if let game = games[safe: selectedIndex] {
@@ -85,6 +99,10 @@ struct CarouselView: View {
             }
             coverRow(tileHeight: tileHeight, width: size.width)
             Spacer(minLength: 0)
+            if showContinueRow {
+                ContinueRow(games: games, height: continueRowHeight(size), actions: actions)
+                    .padding(.bottom, 12)
+            }
         }
     }
 

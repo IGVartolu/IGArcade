@@ -133,7 +133,7 @@ final class Game {
     /// "Played 3 times · 2 hours ago" or "Never played".
     var playSummary: String {
         guard let lastPlayed else { return "Never played" }
-        let times = playCount == 1 ? "1 time" : "\(playCount) times"
+        let times = playCount == 1 ? "once" : (playCount == 2 ? "twice" : "\(playCount) times")
         return "Played \(times) · \(lastPlayed.formatted(.relative(presentation: .named)))"
     }
 

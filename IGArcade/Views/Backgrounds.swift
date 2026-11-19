@@ -46,6 +46,8 @@ struct ArcadeBackground: View {
     var effectCoverColors: Bool = true
     /// Colours for the effect instead of the cover's (a folder's colour).
     var effectColors: [Color]? = nil
+    /// Freezes the effect (trailer playing, Low Power Mode) without removing it.
+    var effectsPaused: Bool = false
 
     var body: some View {
         let colors = GamePalette.colors(for: game)
@@ -74,7 +76,8 @@ struct ArcadeBackground: View {
 
             if effects && intensity > 0 {
                 AmbientParticles(colors: effectColors ?? colors, intensity: intensity, style: effectStyle,
-                                 useCoverColors: effectColors != nil || effectCoverColors)
+                                 useCoverColors: effectColors != nil || effectCoverColors,
+                                 paused: effectsPaused)
                     .animation(.easeInOut(duration: 0.6), value: game?.persistentModelID)
             }
         }
@@ -253,6 +256,7 @@ struct AmbientParticles: View {
     let intensity: Double
     var style: EffectStyle = .particles
     var useCoverColors: Bool = true
+    var paused: Bool = false
 
     /// Colours used for this frame: the cover's, or the effect's own.
     private var palette: [Color] {
@@ -268,7 +272,7 @@ struct AmbientParticles: View {
                                         Color(red: 1, green: 0.8, blue: 0.3)]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
                 guard !colors.isEmpty else { return }

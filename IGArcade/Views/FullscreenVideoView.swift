@@ -56,6 +56,7 @@ struct FullscreenVideoView: View {
         VStack {
             HStack {
                 GlassIconButton(symbol: "xmark", label: "Close", action: close)
+                    .tint(GamePalette.buttonColor(for: game))
                 Spacer()
                 GlassIconButton(symbol: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                 label: fill ? "Fit video" : "Fill screen") {

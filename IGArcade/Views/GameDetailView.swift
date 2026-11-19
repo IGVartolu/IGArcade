@@ -56,8 +56,11 @@ struct GameDetailView: View {
             }
         }
         .background(Theme.backgroundBottom.ignoresSafeArea())
+        .tint(GamePalette.buttonColor(for: game))
+        .environment(\.artworkTint, GamePalette.buttonColor(for: game))
         .overlay(alignment: .topLeading) {
             GlassIconButton(symbol: "xmark", label: "Close") { dismiss() }
+                .tint(GamePalette.buttonColor(for: game))
                 .padding(.leading, 20)
                 .padding(.top, 12)
         }
@@ -355,7 +358,7 @@ struct GameDetailView: View {
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260 * ui), spacing: 14)], spacing: 14) {
                 ForEach(Array(game.screenshotURLs.enumerated()), id: \.offset) { index, url in
-                    RemoteImageView(url: url, height: 150 * ui)
+                    RemoteImageView(url: url, height: 150 * ui, aspect: 16 / 9)
                         .frame(maxWidth: .infinity)
                         .onTapGesture { viewer = GalleryIndex(id: index) }
                 }
@@ -497,19 +500,22 @@ struct GameDetailView: View {
     // MARK: - Sections
 
     private var stats: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 14) {
-            statTile("Last played", icon: "clock",
-                     value: game.lastPlayed?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
-            statTile("Launches", icon: "play.circle", value: "\(game.playCount)")
-            statTile("Play time", icon: "hourglass", value: game.playTimeText)
+        // One row of equal cards, so there is never a gap. Platform is already in the badge and subtitle.
+        HStack(alignment: .top, spacing: 14) {
+            if let last = game.lastPlayed {
+                statTile("Last played", icon: "clock", value: last.formatted(date: .abbreviated, time: .omitted))
+                statTile("Play time", icon: "hourglass", value: game.playSeconds > 0 ? game.playTimeText : "–",
+                         detail: game.playCount == 1 ? "Launched once" : "Launched \(game.playCount)×")
+            } else {
+                statTile("Played", icon: "play.circle", value: "Not yet")
+            }
             statTile("Released", icon: "calendar.badge.clock",
                      value: game.releaseDate?.formatted(date: .abbreviated, time: .omitted) ?? "Unknown")
-            statTile("Platform", icon: "gamecontroller", value: game.platform.trimmed.isEmpty ? "Not set" : game.platform)
             statTile("Added", icon: "calendar", value: game.createdAt.formatted(date: .abbreviated, time: .omitted))
         }
     }
 
-    private func statTile(_ title: String, icon: String, value: String) -> some View {
+    private func statTile(_ title: String, icon: String, value: String, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: icon)
                 .font(.caption.weight(.semibold))
@@ -518,6 +524,13 @@ struct GameDetailView: View {
                 .font(.title3.bold())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            if let detail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -530,7 +543,7 @@ struct GameDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
                     ForEach(Array(game.screenshotURLs.enumerated()), id: \.offset) { index, url in
-                        RemoteImageView(url: url, height: compact ? 160 : 230)
+                        RemoteImageView(url: url, height: compact ? 160 : 230, aspect: 16 / 9)
                             .onTapGesture { viewer = GalleryIndex(id: index) }
                     }
                 }
@@ -635,10 +648,12 @@ struct GameDetailView: View {
 struct RemoteImageView: View {
     let url: String
     let height: CGFloat
+    /// Fixed width : height (e.g. 16/9) so a row of screenshots lines up; nil keeps each image's own shape.
+    var aspect: CGFloat? = nil
     @State private var image: UIImage?
 
     var body: some View {
-        let aspect = image.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9
+        let aspect = self.aspect ?? image.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9
         ZStack {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
@@ -648,6 +663,7 @@ struct RemoteImageView: View {
             }
         }
         .frame(width: height * aspect, height: height)
+        .clipped()
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
         .task(id: url) {
