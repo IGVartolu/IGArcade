@@ -22,7 +22,7 @@ struct FilterBar: View {
                     let selected = filter == .folder(folder.id)
                     chip(title: folder.name, selected: selected, fill: artworkTint) {
                         Image(systemName: folder.icon)
-                            .foregroundStyle(selected ? Color.white : folder.color)
+                            .foregroundStyle(selected ? Color.white : artworkTint)
                     } action: {
                         filter = selected ? .all : .folder(folder.id)
                     }

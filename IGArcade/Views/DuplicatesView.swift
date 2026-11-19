@@ -102,7 +102,7 @@ struct DuplicatesView: View {
                 Text(game.name).font(.body.weight(.semibold)).lineLimit(1)
                 HStack(spacing: 6) {
                     if !game.platform.trimmed.isEmpty { PlatformBadge(platform: game.platform) }
-                    Text("Added \(game.createdAt.formatted(date: .abbreviated, time: .omitted))")
+                    Text("Added \(game.createdAt.relativeText)")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

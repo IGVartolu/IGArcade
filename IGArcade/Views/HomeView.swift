@@ -67,6 +67,7 @@ struct HomeView: View {
     /// Bumped when the detail screen closes so the home preview restarts.
     @State private var previewToken = 0
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var showStats = false
 
     private var layout: LayoutMode { LayoutMode(rawValue: layoutRaw) ?? .carousel }
 
@@ -223,7 +224,7 @@ struct HomeView: View {
         .onReceive(controller.events) { handle($0) }
         .statusBarHidden(statusBar)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { PlaySession.appWentToBackground() }
+            if phase != .active { PlaySession.markAway() }
             if phase == .active { recordPlayTime() }
         }
         .onAppear { recordPlayTime() }
@@ -487,6 +488,19 @@ struct HomeView: View {
             .buttonBorderShape(.circle)
             .accessibilityLabel("Interface")
 
+            GlassIconButton(symbol: "chart.bar.fill", label: "Stats") { showStats = true }
+                .sheet(isPresented: $showStats) {
+                    NavigationStack {
+                        StatsView()
+                            .navigationTitle("Stats")
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("Done") { showStats = false }
+                                }
+                            }
+                    }
+                    .environment(\.platformLogos, logoImages)
+                }
             GlassIconButton(symbol: "plus", label: "Add game") { sheet = .add }
             GlassIconButton(symbol: "gearshape.fill", label: "Settings") { showSettings = true }
         }

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The pages in the Settings sidebar.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case appearance, soundMotion, library, stats, media, launching, backup, controller, about
+    case appearance, soundMotion, library, launching, controller, gameInfo, storage, about
     var id: String { rawValue }
 
     var title: String {
@@ -12,11 +12,10 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .appearance: return "Appearance"
         case .soundMotion: return "Sound & motion"
         case .library: return "Library"
-        case .stats: return "Stats"
-        case .media: return "Media & storage"
         case .launching: return "Launching"
-        case .backup: return "Backup"
         case .controller: return "Controller"
+        case .gameInfo: return "Game info"
+        case .storage: return "Storage & backup"
         case .about: return "About"
         }
     }
@@ -26,21 +25,30 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .appearance: return "rectangle.on.rectangle"
         case .soundMotion: return "speaker.wave.2.fill"
         case .library: return "square.grid.2x2.fill"
-        case .stats: return "chart.bar.fill"
-        case .media: return "arrow.down.circle.fill"
         case .launching: return "arrow.right.circle.fill"
-        case .backup: return "externaldrive.fill"
         case .controller: return "gamecontroller.fill"
+        case .gameInfo: return "text.magnifyingglass"
+        case .storage: return "externaldrive.fill"
         case .about: return "info.circle.fill"
         }
     }
+
+    /// Sidebar groups; the last group has no title.
+    static let groups: [(title: String?, pages: [SettingsPage])] = [
+        ("Look & feel", [.appearance, .soundMotion]),
+        ("Games", [.library, .launching, .controller, .gameInfo]),
+        ("Data", [.storage]),
+        (nil, [.about]),
+    ]
 }
 
-/// Settings in the iPad style: categories in a sidebar, the chosen page on the right.
+/// Settings in the iPad style: grouped categories in a sidebar, the chosen page on the right.
 /// In a narrow window it becomes a normal list that opens each page.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var controller: ControllerManager
 
     @Query(sort: Game.librarySort) private var games: [Game]
@@ -53,7 +61,9 @@ struct SettingsView: View {
     @AppStorage(AppSettings.platformBadges) private var platformBadges = true
     @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
     @AppStorage(AppSettings.previewSound) private var previewSound = true
+    @AppStorage(AppSettings.trailerIgnoresSilent) private var trailerIgnoresSilent = true
     @AppStorage(AppSettings.navigationSounds) private var navigationSounds = true
+    @AppStorage(AppSettings.uiVolume) private var uiVolume = 1.0
     @AppStorage(AppSettings.startupSound) private var startupSound = true
     @AppStorage(AppSettings.ambientSounds) private var ambientSounds = false
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
@@ -91,28 +101,28 @@ struct SettingsView: View {
     @State private var videosSize: Int64 = 0
     @State private var confirmClearCache = false
     @State private var refreshProgress: (done: Int, total: Int)?
+    @State private var isCheckingUpdate = false
+    @State private var update: UpdateChecker.Outcome?
+
+    private var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    }
 
     private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
         return build.isEmpty ? version : "\(version) (\(build))"
     }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(SettingsPage.allCases, selection: $page) { item in
-                NavigationLink(value: item) {
-                    HStack(spacing: 12) {
-                        Image(systemName: item.icon)
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(page == item ? Color.white : Color.primary)
-                            .frame(width: 32, height: 32)
-                            .background(page == item ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.1)),
-                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text(item.title)
-                            .font(.body.weight(.medium))
+            List(selection: $page) {
+                ForEach(SettingsPage.groups.indices, id: \.self) { index in
+                    let group = SettingsPage.groups[index]
+                    Section {
+                        ForEach(group.pages) { item in sidebarRow(item) }
+                    } header: {
+                        if let title = group.title { Text(title) }
                     }
-                    .padding(.vertical, 2)
                 }
             }
             .navigationTitle("Settings")
@@ -155,7 +165,7 @@ struct SettingsView: View {
                     }
                 }
         }
-        .confirmationDialog(importTitle,
+        .confirmationDialog("Import \((pendingImport?.games.count ?? 0).counted("game"))?",
                             isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
                             titleVisibility: .visible) {
             Button("Add to my library") { restore(replace: false) }
@@ -178,6 +188,22 @@ struct SettingsView: View {
         .task { await measureStorage() }
     }
 
+    private func sidebarRow(_ item: SettingsPage) -> some View {
+        NavigationLink(value: item) {
+            HStack(spacing: 12) {
+                Image(systemName: item.icon)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(page == item ? Color.white : Color.primary)
+                    .frame(width: 32, height: 32)
+                    .background(page == item ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.1)),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(item.title)
+                    .font(.body.weight(.medium))
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
     // MARK: - Pages
 
     @ViewBuilder
@@ -186,18 +212,19 @@ struct SettingsView: View {
         case .appearance: appearancePage
         case .soundMotion: soundPage
         case .library: libraryPage
-        case .stats: StatsView()
-        case .media: mediaPage
         case .launching: launchingPage
-        case .backup: backupPage
         case .controller: controllerPage
+        case .gameInfo: gameInfoPage
+        case .storage: storagePage
         case .about: aboutPage
         }
     }
 
+    // MARK: Appearance
+
     private var appearancePage: some View {
         Form {
-            Section("Interface") {
+            Section("Home screen layout") {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 12) {
                     ForEach(LayoutMode.allCases) { mode in
                         LayoutThumbnail(mode: mode, selected: layoutRaw == mode.rawValue) {
@@ -206,41 +233,57 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                Text((LayoutMode(rawValue: layoutRaw) ?? .carousel).subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Look") {
+                segmented("Background style",
+                          detail: "Screenshot: the game's own picture. Colours: soft colours from the cover. Neon: a glowing grid.",
+                          selection: $backgroundRaw,
+                          options: BackgroundStyle.allCases.map { ($0.rawValue, shortTitle($0)) })
+                segmented("Trailer plays in",
+                          detail: "Background: behind everything. Banner: in a wide band above the covers. Carousel only.",
+                          selection: $videoPositionRaw,
+                          options: VideoPosition.allCases.map { ($0.rawValue, $0 == .background ? "Background" : "Banner") })
+                detailToggle("Platform badges on covers", detail: "A small console label on each cover.", isOn: $platformBadges)
+                detailToggle("Clock and battery", detail: "Time, iPad battery and controller battery in the top corner, instead of the iPad status bar.",
+                             isOn: $statusBar)
+                detailToggle("Continue playing row", detail: "Recently played games under the Carousel.", isOn: $continueRow)
             }
 
             Section {
-                Picker("Background", selection: $backgroundRaw) {
-                    ForEach(BackgroundStyle.allCases) { style in
-                        Text(shortTitle(style)).tag(style.rawValue)
+                detailToggle("Background effect", detail: "Light, snow, stars or embers drifting over the home screen. Folders can choose their own.",
+                             isOn: $ambientEffects)
+                if ambientEffects {
+                    Picker("Effect", selection: $effectStyleRaw) {
+                        ForEach(EffectStyle.allCases) { style in
+                            Text(style.title).tag(style.rawValue)
+                        }
                     }
+                    detailToggle("Use cover colours",
+                                 detail: effectCoverColors
+                                    ? "The effect takes the colours of the selected game's cover."
+                                    : "The effect uses its own colours: white light, white snow, orange embers.",
+                                 isOn: $effectCoverColors)
                 }
-                .pickerStyle(.segmented)
-                Picker("Video position", selection: $videoPositionRaw) {
-                    ForEach(VideoPosition.allCases) { position in
-                        Text(position == .background ? "Background" : "Banner").tag(position.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Toggle("Platform badges on covers", isOn: $platformBadges)
-                Toggle("Clock and battery on the home screen", isOn: $statusBar)
-                Toggle("Continue playing row", isOn: $continueRow)
             } header: {
-                Text("Look")
-            } footer: {
-                Text("Background: the game's screenshot, colours from its cover, or a neon grid. Video position applies to the Console carousel. Clock and battery shows the time, the iPad's battery and each controller's battery in the top corner, instead of the iPad status bar. Continue playing adds a row of recently played games under the Console carousel.")
+                Text("Background effect")
             }
 
-            Section {
-                Picker("Game page", selection: $detailLayoutRaw) {
+            Section("Game page") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 12) {
                     ForEach(DetailLayout.allCases) { option in
-                        Text(option.title).tag(option.rawValue)
+                        DetailThumbnail(layout: option, selected: detailLayoutRaw == option.rawValue) {
+                            detailLayoutRaw = option.rawValue
+                        }
                     }
                 }
-                .pickerStyle(.segmented)
-            } header: {
-                Text("Game page")
-            } footer: {
-                Text((DetailLayout(rawValue: detailLayoutRaw) ?? .hero).explanation + " Your choice is remembered.")
+                .padding(.vertical, 6)
+                Text((DetailLayout(rawValue: detailLayoutRaw) ?? .hero).explanation)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .animation(.easeInOut, value: detailLayoutRaw)
             }
         }
@@ -254,10 +297,13 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Sound & motion
+
     private var soundPage: some View {
         Form {
-            Section {
-                Toggle("Navigation sounds", isOn: $navigationSounds)
+            Section("Sounds") {
+                detailToggle("Navigation sounds", detail: "A soft sound when you move between games and when a game starts.",
+                             isOn: $navigationSounds)
                 if navigationSounds {
                     soundPicker("Moving between games", selection: $navSoundRaw,
                                 options: NavSound.allCases.map { ($0.rawValue, $0.title) }) {
@@ -268,77 +314,48 @@ struct SettingsView: View {
                         AmbientAudio.shared.launch(force: true)
                     }
                 }
-            } header: {
-                Text("Navigation")
-            } footer: {
-                Text("Tap ▶ to hear a sound.")
-            }
-
-            Section("Startup") {
-                Toggle("Startup sound", isOn: $startupSound)
+                volumeSlider("Sound effects volume", value: $uiVolume, range: 0...1) {
+                    AmbientAudio.shared.click(force: true)
+                }
+                detailToggle("Startup sound", detail: "Plays when IG Arcade opens.", isOn: $startupSound)
                 if startupSound {
-                    soundPicker("Sound", selection: $startupSoundRaw,
+                    soundPicker("Startup sound style", selection: $startupSoundRaw,
                                 options: StartupSound.allCases.map { ($0.rawValue, $0.title) }) {
                         AmbientAudio.shared.startupChime(force: true)
                     }
                 }
             }
 
-            Section {
-                Toggle("Trailer sound", isOn: $previewSound)
+            Section("Trailers") {
+                detailToggle("Play trailers automatically", detail: "The selected game's trailer starts on the home screen after a moment.",
+                             isOn: $autoPreviews)
+                detailToggle("Trailer sound", detail: "Off plays trailers muted.", isOn: $previewSound)
                 if previewSound {
-                    HStack {
-                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                        Slider(value: $previewVolume, in: 0.1...1)
-                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-                    }
-                    .accessibilityLabel("Trailer volume")
+                    volumeSlider("Trailer volume", value: $previewVolume, range: 0.1...1, preview: nil)
+                    detailToggle("Play sound when the iPad is on silent", detail: "Off follows the silent switch and mixes with your music.",
+                                 isOn: $trailerIgnoresSilent)
                 }
-            } header: {
-                Text("Trailers")
-            } footer: {
-                Text("Trailer sound also plays when the iPad is set to silent.")
             }
 
             Section("Background sound") {
-                Toggle("Background sound", isOn: $ambientSounds)
+                detailToggle("Background sound", detail: "A calm sound under the home screen.", isOn: $ambientSounds)
                 soundPicker("Sound", selection: $toneRaw,
                             options: AmbientTone.allCases.map { ($0.rawValue, $0.title) }) {
                     AmbientAudio.shared.previewTone(AmbientTone(rawValue: toneRaw) ?? .warmPad)
                 }
             }
 
-            Section {
-                Toggle("Ambient effects", isOn: $ambientEffects)
-                if ambientEffects {
-                    Picker("Effect", selection: $effectStyleRaw) {
-                        ForEach(EffectStyle.allCases) { style in
-                            Text(style.title).tag(style.rawValue)
-                        }
-                    }
-                    Toggle(isOn: $effectCoverColors) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Use cover colours")
-                            Text(effectCoverColors
-                                 ? "The effect takes the colours of the selected game's cover and changes with it."
-                                 : "The effect uses its own colours: white light, white snow, orange embers.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+            Section("Motion") {
+                segmented("Animation", detail: "How much the background zooms and the effects move. Low Power Mode lowers it.",
+                          selection: $intensityRaw,
+                          options: AnimationIntensity.allCases.map { ($0.rawValue, $0.title) })
+                detailToggle("Startup animation", detail: "The IG Arcade logo animation when the app opens.", isOn: $bootAnimation)
+                if reduceMotion {
+                    Label("Reduce Motion is on in iOS Settings, so background effects and zooming are paused.",
+                          systemImage: "figure.walk.motion")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                Toggle("Play trailers automatically", isOn: $autoPreviews)
-                Toggle("Startup animation", isOn: $bootAnimation)
-                Picker("Animation", selection: $intensityRaw) {
-                    ForEach(AnimationIntensity.allCases) { option in
-                        Text(option.title).tag(option.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-            } header: {
-                Text("Motion")
-            } footer: {
-                Text("Ambient effects move over the home screen background. In Low Power Mode trailers pause and animation is reduced.")
             }
         }
     }
@@ -368,127 +385,82 @@ struct SettingsView: View {
         }
     }
 
+    private func volumeSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                              preview: (() -> Void)?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            HStack {
+                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                Slider(value: value, in: range, onEditingChanged: { editing in
+                    if !editing { preview?() }
+                })
+                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+    }
+
+    // MARK: Library
+
     private var libraryPage: some View {
         Form {
             Section {
-                Toggle("Tap opens detail screen", isOn: $tapOpensDetails)
-            } footer: {
-                Text("With this off, tapping a selected game starts it. The Play button always starts the game.")
+                Picker(selection: $tapOpensDetails) {
+                    Text("Opens details").tag(true)
+                    Text("Starts the game").tag(false)
+                } label: {
+                    rowLabel("Tapping a game", detail: "The Play button always starts the game.")
+                }
             }
             Section {
+                NavigationLink {
+                    FoldersManagerView()
+                } label: {
+                    LabeledContent {
+                        Text(folders.count.counted("folder"))
+                    } label: {
+                        rowLabel("Folders", detail: "Rename, reorder and delete.")
+                    }
+                }
                 NavigationLink {
                     PlatformLogosView(platforms: platformNames)
                         .environment(\.platformLogos, logoImages)
                 } label: {
-                    LabeledContent("Platform logos", value: logos.isEmpty ? "Built-in" : "\(logos.count) custom")
+                    LabeledContent {
+                        Text(logos.isEmpty ? "Built-in" : "\(logos.count) custom")
+                    } label: {
+                        rowLabel("Platform logos", detail: "Use your own logo per platform.")
+                    }
                 }
                 NavigationLink {
                     DuplicatesView()
                 } label: {
                     let count = DuplicatesView.groups(in: games).count
-                    LabeledContent("Find duplicates", value: count == 0 ? "None" : "\(count) found")
-                }
-                LabeledContent("Folders", value: "\(folders.count)")
-                LabeledContent("Games", value: "\(games.count)")
-            } footer: {
-                Text("Make folders with the + Folder chip on the home screen or from a game's menu. Hold a folder chip to edit or delete it.")
-            }
-        }
-    }
-
-    private var mediaPage: some View {
-        Form {
-            Section {
-                Toggle("Get game info automatically", isOn: $autoMedia)
-                Button {
-                    Task { await refreshAllMedia() }
-                } label: {
-                    if let progress = refreshProgress {
-                        HStack {
-                            ProgressView()
-                            Text("Updating \(progress.done) of \(progress.total)")
-                        }
-                    } else {
-                        Label("Update all games now", systemImage: "arrow.down.circle")
+                    LabeledContent {
+                        Text(count == 0 ? "None" : "\(count) found")
+                    } label: {
+                        rowLabel("Find duplicates", detail: "Games that are in your library twice.")
                     }
                 }
-                .disabled(refreshProgress != nil || games.isEmpty)
-            } footer: {
-                Text("Fills in what's missing for each game from the sources below. What you typed yourself is never overwritten. Only game names are sent.")
-            }
-
-            Section {
-                NavigationLink {
-                    ArtworkFixerView()
-                } label: {
-                    let count = games.filter { $0.coverData == nil || $0.backdropData == nil }.count
-                    LabeledContent("Fix missing artwork", value: count == 0 ? "All done" : "\(count) games")
-                }
-            } footer: {
-                Text("Goes through games without a cover or background image and lets you pick one from the online gallery.")
-            }
-
-            Section {
-                sourceToggle("Wikipedia", detail: "Release date, genre, developer, publisher, description and cover. Works for most console games.",
-                             isOn: $sourceWikipedia)
-                sourceToggle("Steam", detail: "Sharp cover, 4K background, screenshots and trailer, for games that are also sold on PC.",
-                             isOn: $sourceSteam)
-                sourceToggle("Nintendo eShop (Switch & Switch 2)", detail: "Official artwork, description, release date, publisher, genre and PEGI rating for Nintendo Switch and Switch 2 games.",
-                             isOn: $sourceNintendo)
-                sourceToggle("Retro covers (Libretro)", detail: "Box art and in-game shots for NES to PS2 games. Set the game's platform for this to work.",
-                             isOn: $sourceRetro)
-                sourceToggle("App Store", detail: "Screenshots and preview video for games linked to an App Store app ID. Off by default.",
-                             isOn: $sourceAppStore)
-            } header: {
-                Text("Sources")
-            }
-
-            Section("Storage") {
-                LabeledContent("Cached screenshots", value: MediaStore.formatted(cacheSize))
-                LabeledContent("Your videos", value: MediaStore.formatted(videosSize))
-                Button("Clear cached screenshots", role: .destructive) { confirmClearCache = true }
+                LabeledContent("Games", value: "\(games.count)")
             }
         }
     }
 
-    private func sourceToggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
+    // MARK: Launching
 
     private var launchingPage: some View {
         Form {
             Section {
-                Toggle("Open games directly", isOn: $directLaunch)
-            } footer: {
-                Text("Opens games by their app ID, so the Shortcuts app doesn't appear. Games without an app ID open through their URL scheme or Shortcut. Set these per game in Edit.")
+                detailToggle("Open games directly",
+                             detail: "Opens games by their app ID, so the Shortcuts app doesn't appear. Games without an app ID use their URL scheme or Shortcut.",
+                             isOn: $directLaunch)
             }
         }
     }
 
-    private var backupPage: some View {
-        Form {
-            Section {
-                Button {
-                    exportBackup()
-                } label: {
-                    Label("Export backup", systemImage: "square.and.arrow.up")
-                }
-                .disabled(games.isEmpty)
-                Button {
-                    showImporter = true
-                } label: {
-                    Label("Import backup", systemImage: "square.and.arrow.down")
-                }
-            } footer: {
-                Text("One file with all games, folders, artwork, background images, play stats, platform logos and settings. Your own videos aren't included, to keep the file small.")
-            }
-        }
-    }
+    // MARK: Controller
 
     private var controllerPage: some View {
         Form {
@@ -497,7 +469,7 @@ struct SettingsView: View {
                     Text(controller.isConnected ? (controller.controllerName ?? "Connected") : "Not connected")
                         .foregroundStyle(controller.isConnected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
-                Toggle("Show button hints", isOn: $showHints)
+                detailToggle("Show button hints", detail: "A bar at the bottom with what each button does.", isOn: $showHints)
             }
             Section("Buttons") {
                 LabeledContent("D-pad / left stick", value: "Move")
@@ -511,22 +483,185 @@ struct SettingsView: View {
         }
     }
 
-    private var aboutPage: some View {
+    // MARK: Game info
+
+    private var gameInfoPage: some View {
         Form {
             Section {
-                LabeledContent("Version", value: appVersion)
-                LabeledContent("Games", value: "\(games.count)")
-                LabeledContent("Folders", value: "\(folders.count)")
+                detailToggle("Get game info automatically",
+                             detail: "Fills in what's missing for each game from the sources below. What you typed is never overwritten. Only game names are sent.",
+                             isOn: $autoMedia)
+                Button {
+                    Task { await refreshAllMedia() }
+                } label: {
+                    if let progress = refreshProgress {
+                        HStack {
+                            ProgressView()
+                            Text("Updating \(progress.done) of \(progress.total)")
+                        }
+                    } else {
+                        Label("Update all games now", systemImage: "arrow.down.circle")
+                    }
+                }
+                .disabled(refreshProgress != nil || games.isEmpty)
+                NavigationLink {
+                    ArtworkFixerView()
+                } label: {
+                    let count = games.filter { $0.coverData == nil || $0.backdropData == nil }.count
+                    LabeledContent {
+                        Text(count == 0 ? "All done" : count.counted("game"))
+                    } label: {
+                        rowLabel("Fix missing artwork", detail: "Pick covers and backgrounds from the online gallery.")
+                    }
+                }
+            }
+
+            Section("Sources") {
+                detailToggle("Wikipedia", detail: "Release date, genre, developer, publisher, description and cover. Works for most console games.",
+                             isOn: $sourceWikipedia)
+                detailToggle("Steam", detail: "Sharp cover, 4K background, screenshots and trailer, for games that are also sold on PC.",
+                             isOn: $sourceSteam)
+                detailToggle("Nintendo eShop (Switch & Switch 2)", detail: "Official artwork, description, release date, publisher, genre and PEGI rating.",
+                             isOn: $sourceNintendo)
+                detailToggle("Retro covers (Libretro)", detail: "Box art and in-game shots for NES to PS2 games. Set the game's platform for this to work.",
+                             isOn: $sourceRetro)
+                detailToggle("App Store", detail: "Screenshots and preview video for games linked to an App Store app ID.",
+                             isOn: $sourceAppStore)
             }
         }
     }
 
-    // MARK: - Helpers
+    // MARK: Storage & backup
 
-    private var importTitle: String {
-        let count = pendingImport?.games.count ?? 0
-        return count == 1 ? "Import 1 game?" : "Import \(count) games?"
+    private var storagePage: some View {
+        Form {
+            Section {
+                Button {
+                    exportBackup()
+                } label: {
+                    Label("Export backup", systemImage: "square.and.arrow.up")
+                }
+                .disabled(games.isEmpty)
+                Button {
+                    showImporter = true
+                } label: {
+                    Label("Import backup", systemImage: "square.and.arrow.down")
+                }
+            } header: {
+                Text("Backup")
+            } footer: {
+                Text("One file with all games, folders, artwork, play stats, platform logos and settings. Your own videos aren't included.")
+            }
+
+            Section("Storage") {
+                LabeledContent("Cached screenshots", value: MediaStore.formatted(cacheSize))
+                LabeledContent("Your videos", value: MediaStore.formatted(videosSize))
+                Button("Clear cached screenshots", role: .destructive) { confirmClearCache = true }
+            }
+        }
     }
+
+    // MARK: About
+
+    private var aboutPage: some View {
+        Form {
+            Section {
+                LabeledContent("Version", value: appVersion)
+                LabeledContent("Build", value: BuildInfo.date.isEmpty ? BuildInfo.commit : "\(BuildInfo.commit) · \(BuildInfo.date)")
+                Button {
+                    Task {
+                        isCheckingUpdate = true
+                        update = await UpdateChecker.check(current: version)
+                        isCheckingUpdate = false
+                    }
+                } label: {
+                    HStack {
+                        Label("Check for updates", systemImage: "arrow.triangle.2.circlepath")
+                        if isCheckingUpdate {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isCheckingUpdate)
+                if let update {
+                    switch update {
+                    case .upToDate(let latest):
+                        Label("You have the newest version (\(latest)).", systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(.secondary)
+                    case .available(let latest, let url, _):
+                        Button {
+                            openURL(url)
+                        } label: {
+                            Label("Version \(latest) is available. Open on GitHub", systemImage: "arrow.down.circle.fill")
+                        }
+                    case .failed(let reason):
+                        Text(reason).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                NavigationLink {
+                    ChangelogView()
+                } label: {
+                    Label("What's new", systemImage: "sparkles")
+                }
+            }
+
+            Section {
+                credit("Wikipedia & Wikidata", detail: "Game descriptions and details, CC BY-SA 4.0.",
+                       url: "https://en.wikipedia.org/wiki/Wikipedia:Text_of_the_Creative_Commons_Attribution-ShareAlike_4.0_International_License")
+                credit("Steam", detail: "Covers, backgrounds, screenshots and trailers.", url: "https://store.steampowered.com")
+                credit("Nintendo", detail: "eShop artwork and details for Switch and Switch 2.", url: "https://www.nintendo.com")
+                credit("Libretro thumbnails", detail: "Box art and screenshots for retro consoles.", url: "https://thumbnails.libretro.com")
+            } header: {
+                Text("Credits")
+            } footer: {
+                Text("Game names, artwork and logos belong to their owners. IG Arcade isn't affiliated with these services.")
+            }
+        }
+    }
+
+    private func credit(_ title: String, detail: String, url: String) -> some View {
+        Button {
+            if let link = URL(string: url) { openURL(link) }
+        } label: {
+            HStack {
+                rowLabel(title, detail: detail)
+                Spacer()
+                Image(systemName: "arrow.up.right.square").foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Row helpers
+
+    private func rowLabel(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func detailToggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) { rowLabel(title, detail: detail) }
+    }
+
+    /// Labelled segmented control with a short explanation.
+    private func segmented(_ title: String, detail: String, selection: Binding<String>, options: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            rowLabel(title, detail: detail)
+            Picker(title, selection: selection) {
+                ForEach(options, id: \.0) { option in
+                    Text(option.1).tag(option.0)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+        .padding(.vertical, 2)
+    }
+
+    // MARK: - Helpers
 
     private var platformNames: [String] {
         var seen = Set<String>()
@@ -567,7 +702,7 @@ struct SettingsView: View {
             refreshProgress = (index + 1, targets.count)
         }
         refreshProgress = nil
-        message = targets.count == 1 ? "Updated 1 game." : "Updated \(targets.count) games."
+        message = "Updated \(targets.count.counted("game"))."
         await measureStorage()
     }
 
@@ -584,45 +719,44 @@ struct SettingsView: View {
         guard let backup = pendingImport else { return }
         BackupService.restore(backup, replace: replace, existing: games, context: context)
         pendingImport = nil
-        message = backup.games.count == 1 ? "Imported 1 game." : "Imported \(backup.games.count) games."
+        message = "Imported \(backup.games.count.counted("game"))."
     }
 }
 
-/// Small picture of a home-screen layout, for the Interface picker.
+/// About → What's new.
+private struct ChangelogView: View {
+    var body: some View {
+        List {
+            ForEach(Changelog.entries, id: \.version) { entry in
+                Section("Version \(entry.version)") {
+                    ForEach(entry.notes, id: \.self) { note in
+                        Label(note, systemImage: "circle.fill")
+                            .labelStyle(BulletLabelStyle())
+                    }
+                }
+            }
+        }
+        .navigationTitle("What's new")
+    }
+}
+
+private struct BulletLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle().fill(.tint).frame(width: 6, height: 6)
+            configuration.title
+        }
+    }
+}
+
+/// Small picture of a home-screen layout, for the layout picker.
 private struct LayoutThumbnail: View {
     let mode: LayoutMode
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                preview
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 74)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.12)),
-                                          lineWidth: selected ? 3 : 1)
-                    }
-                Text(shortName)
-                    .font(.subheadline.weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(mode.title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var shortName: String {
-        switch mode {
-        case .carousel: return "Carousel"
-        case .library: return "Library"
-        case .hero: return "Hero"
-        case .split: return "List"
-        }
+        ThumbnailButton(title: mode.title, selected: selected, action: action) { preview }
     }
 
     private func block(_ w: CGFloat, _ h: CGFloat, highlighted: Bool = false) -> some View {
@@ -656,5 +790,93 @@ private struct LayoutThumbnail: View {
                 block(30, 44)
             }
         }
+    }
+}
+
+/// Small picture of a game page layout.
+private struct DetailThumbnail: View {
+    let layout: DetailLayout
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        ThumbnailButton(title: layout.title, selected: selected, action: action) { preview }
+    }
+
+    private func block(_ w: CGFloat, _ h: CGFloat, highlighted: Bool = false, radius: CGFloat = 3) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(highlighted ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.35)))
+            .frame(width: w, height: h)
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        switch layout {
+        case .hero:
+            VStack(alignment: .leading, spacing: 4) {
+                ZStack(alignment: .bottomLeading) {
+                    block(84, 36, radius: 4).opacity(0.6)
+                    HStack(spacing: 4) {
+                        block(12, 16)
+                        block(18, 6, highlighted: selected)
+                    }
+                    .padding(4)
+                }
+                HStack(spacing: 3) { block(20, 8); block(20, 8); block(20, 8); block(20, 8) }
+            }
+        case .theatre:
+            VStack(spacing: 4) {
+                ZStack {
+                    block(70, 34, radius: 4)
+                    Image(systemName: "play.fill").font(.system(size: 10)).foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.white))
+                }
+                HStack(spacing: 4) { block(10, 14); block(40, 5); block(14, 6, highlighted: selected) }
+            }
+        case .tabs:
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) { block(12, 16); block(30, 6) }
+                HStack(spacing: 3) { block(18, 6, highlighted: selected); block(18, 6); block(18, 6); block(18, 6) }
+                block(84, 20)
+            }
+        case .panel:
+            HStack(spacing: 0) {
+                block(52, 50, radius: 4).opacity(0.6)
+                VStack(alignment: .leading, spacing: 3) {
+                    block(22, 6); block(26, 4); block(26, 4); block(16, 6, highlighted: selected)
+                }
+                .frame(width: 32, height: 50)
+                .background(Color.white.opacity(0.15))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        }
+    }
+}
+
+private struct ThumbnailButton<Preview: View>: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let preview: () -> Preview
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                preview()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 74)
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.white.opacity(0.12)),
+                                          lineWidth: selected ? 3 : 1)
+                    }
+                Text(title)
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

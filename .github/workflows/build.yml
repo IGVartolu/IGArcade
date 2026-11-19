@@ -12,6 +12,8 @@ on:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-latest' }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -27,6 +29,20 @@ jobs:
 
       - name: Install XcodeGen
         run: brew install xcodegen
+
+      - name: Stamp build info
+        run: |
+          COMMIT="${GITHUB_SHA::7}"
+          DAY="$(date -u +%Y-%m-%d)"
+          {
+            echo 'import Foundation'
+            echo ''
+            echo 'enum BuildInfo {'
+            echo "    static let commit = \"$COMMIT\""
+            echo "    static let date = \"$DAY\""
+            echo '}'
+          } > IGArcade/Support/BuildInfo.swift
+          cat IGArcade/Support/BuildInfo.swift
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -57,3 +73,16 @@ jobs:
         with:
           name: IGArcade-unsigned-ipa
           path: IGArcade-unsigned.ipa
+
+      - name: Publish GitHub release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep 'MARKETING_VERSION' project.yml | head -1 | cut -d '"' -f 2)
+          NOTES=$(git log -1 --pretty=%B | grep -v 'Co-Authored-By' | sed 's/ \[skip ci\]//')
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" IGArcade-unsigned.ipa --clobber
+          else
+            gh release create "v$VERSION" IGArcade-unsigned.ipa --title "IG Arcade $VERSION" --notes "$NOTES"
+          fi

@@ -70,7 +70,7 @@ struct StatsView: View {
                 Section("Recently played") {
                     ForEach(recent.prefix(6)) { game in
                         LabeledContent(game.name,
-                                       value: game.lastPlayed?.formatted(.relative(presentation: .named)) ?? "")
+                                       value: game.lastPlayed?.relativeText ?? "")
                     }
                 }
             }
@@ -92,7 +92,7 @@ struct StatsView: View {
 
             Section {
             } footer: {
-                Text("Play time counts from when a game opens until you come back to IG Arcade, so time spent in other apps in between is counted too. Sessions over 8 hours are capped. Games played before version 1.20 only have launches.")
+                Text("Play time counts from when a game opens until you come back to IG Arcade, so time spent in other apps in between is counted too. Sessions over 8 hours are capped. Games played before version 1.22 only have launches.")
             }
         }
     }

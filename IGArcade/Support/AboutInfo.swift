@@ -1,0 +1,90 @@
+import Foundation
+
+/// Checks GitHub Releases for a newer IG Arcade. Works when the repository is public.
+enum UpdateChecker {
+    static let repository = "IGVartolu/IGArcade"
+
+    enum Outcome: Equatable {
+        case upToDate(String)
+        case available(version: String, url: URL, notes: String)
+        case failed(String)
+    }
+
+    static func check(current: String) async -> Outcome {
+        guard let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest") else {
+            return .failed("Couldn't check for updates.")
+        }
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("IGArcade", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else {
+            return .failed("No connection. Try again later.")
+        }
+        if status == 404 {
+            return .failed("No published releases found. Update checks work once the GitHub repository is public and has a release.")
+        }
+        guard status == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = json["tag_name"] as? String else {
+            return .failed("GitHub didn't answer. Try again later.")
+        }
+        let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        let page = (json["html_url"] as? String).flatMap(URL.init(string:))
+            ?? URL(string: "https://github.com/\(repository)/releases")!
+        if isNewer(latest, than: current) {
+            return .available(version: latest, url: page, notes: json["body"] as? String ?? "")
+        }
+        return .upToDate(latest)
+    }
+
+    /// "1.22.0" > "1.21.3"
+    static func isNewer(_ a: String, than b: String) -> Bool {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }
+        let y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0
+            let r = i < y.count ? y[i] : 0
+            if l != r { return l > r }
+        }
+        return false
+    }
+}
+
+/// What changed in each version, newest first (shown in About → What's new).
+enum Changelog {
+    static let entries: [(version: String, notes: [String])] = [
+        ("1.22", [
+            "Play time is measured from launch and shown once there is data",
+            "Relative dates everywhere, cleaner game page cards, Read more for long descriptions",
+            "Stats moved to its own screen (chart button on the home screen)",
+            "Settings reorganised into groups, with Game info and Storage & backup pages",
+            "Manage folders: rename, reorder and delete",
+            "About: check for updates, what's new, credits and build info",
+            "Add Game: clear instructions and fewer options",
+        ]),
+        ("1.21", ["Continue playing row is back as a setting", "Effects pause during trailers and in Low Power Mode", "Even stat cards and 16:9 screenshots"]),
+        ("1.20", ["Play time and stats", "Duplicate finder", "Folder themes", "Clock with iPad and controller battery", "Fix missing artwork"]),
+        ("1.19", ["Artwork gallery from Steam, Nintendo, Wikipedia, Libretro and the App Store", "Pick images from Google, Bing, DuckDuckGo and nintendo.com"]),
+        ("1.18", ["Add Game starts with the name, matching games fill in the details live", "Tap artwork to change it"]),
+        ("1.17", ["Ambient effects can use the selected cover's colours"]),
+        ("1.16", ["Nintendo eShop source for Switch and Switch 2"]),
+        ("1.15", ["Sound and effect styles, trailer volume, choose your info sources"]),
+        ("1.14", ["Four game page layouts: Hero, Theatre, Tabs and Panel"]),
+        ("1.13", ["Better game info lookup through Wikipedia search"]),
+        ("1.12", ["New Add/Edit Game with sidebar pages"]),
+        ("1.11", ["New Settings with sidebar pages, startup sound"]),
+        ("1.10", ["Works on an external display and in Stage Manager"]),
+        ("1.9", ["Calmer colours, artwork tint everywhere, portrait layout fixes"]),
+        ("1.8", ["Search, artwork-coloured Play, frosted Trailer, navigation sounds"]),
+        ("1.7", ["Game info from Wikipedia: release date, genre, developer, publisher, description"]),
+        ("1.6", ["Folders, platform filter bar and badges, your own platform logos"]),
+        ("1.5", ["Drag games into your own order"]),
+        ("1.4", ["Background image on select, Trailer button"]),
+        ("1.3", ["Instant trailers, full-screen video, manual details and screenshots"]),
+        ("1.2", ["Trailers, game page, ambient effects and sounds, startup animation"]),
+        ("1.1", ["Background styles, open games directly by app ID, backup"]),
+        ("1.0", ["First version: carousel and grid, covers, recents, controller support"]),
+    ]
+}

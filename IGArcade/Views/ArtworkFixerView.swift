@@ -36,14 +36,14 @@ struct ArtworkFixerView: View {
                         walking = true
                         advance()
                     } label: {
-                        Label("Go through all (\(missingCount) images)", systemImage: "play.fill")
+                        Label("Go through all (\(missingCount.counted("image")))", systemImage: "play.fill")
                             .font(.body.weight(.semibold))
                     }
                 } footer: {
                     Text("Opens the gallery for each missing cover and background, one after another. Skip moves to the next one, Cancel stops.")
                 }
 
-                Section("Missing artwork (\(missing.count) games)") {
+                Section("Missing artwork (\(missing.count.counted("game")))") {
                     ForEach(missing) { game in
                         HStack(spacing: 12) {
                             CoverTile(game: game, isSelected: false, cornerRadius: 6)

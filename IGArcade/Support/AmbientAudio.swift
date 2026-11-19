@@ -10,6 +10,8 @@ final class AmbientAudio {
     private var sourceNode: AVAudioSourceNode?
     private var padEnabled = false
     private var effectsEnabled = true
+    /// Loudness of the navigation, launch and startup sounds (0…1), from Settings.
+    var effectsVolume: Double = 1
     private var isSuspended = false
     private var sampleRate: Double = 44_100
 
@@ -246,6 +248,10 @@ final class AmbientAudio {
                     }
                 }
 
+                // Everything below is a sound effect, scaled by the effects volume.
+                let backgroundPart = sample
+                sample = 0
+
                 // Tick
                 if self.tickSamples > 0 {
                     let t = 1 - Double(self.tickSamples) / Double(self.tickLength)
@@ -299,6 +305,7 @@ final class AmbientAudio {
                     self.voices[i].remaining -= 1
                 }
 
+                sample = backgroundPart + sample * self.effectsVolume
                 let value = Float(max(-1, min(1, sample)))
                 for buffer in buffers {
                     buffer.mData?.assumingMemoryBound(to: Float.self)[frame] = value

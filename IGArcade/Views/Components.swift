@@ -29,10 +29,10 @@ enum LayoutMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .carousel: return "Console carousel"
-        case .library: return "Library"
-        case .hero: return "Hero and rows"
-        case .split: return "List and detail"
+        case .carousel: return "Carousel"
+        case .library: return "Grid"
+        case .hero: return "Hero"
+        case .split: return "List"
         }
     }
 
@@ -188,6 +188,26 @@ extension View {
 }
 
 /// Small round glass button used next to Play.
+/// White X on frosted glass: readable on any artwork.
+struct CloseButton: View {
+    @Environment(\.uiScale) private var ui
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 17 * ui, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44 * ui, height: 44 * ui)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+                .environment(\.colorScheme, .dark)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+    }
+}
+
 struct GlassIconButton: View {
     @Environment(\.uiScale) private var ui
     let symbol: String

@@ -40,6 +40,7 @@ struct GameEditorView: View {
     @State private var showCoverPhotos = false
     @State private var showBackdropPhotos = false
     @State private var findArtwork: ArtworkPickerView.Target?
+    @State private var showOtherLaunch: Bool
     @State private var isLoadingInfo = false
     @State private var infoMessage: String?
     @State private var screenshotURLs: [String]
@@ -99,6 +100,8 @@ struct GameEditorView: View {
         _releaseDate = State(initialValue: game?.releaseDate)
         _wikidataID = State(initialValue: game?.wikidataID ?? "")
         _pickedName = State(initialValue: game?.name ?? "")
+        _showOtherLaunch = State(initialValue: !(game?.urlScheme ?? "").trimmed.isEmpty
+                                 || !(game?.shortcutName ?? "").trimmed.isEmpty)
         _screenshotURLs = State(initialValue: game?.screenshotURLs ?? [])
     }
 
@@ -226,7 +229,7 @@ struct GameEditorView: View {
         switch item {
         case .art: return coverData != nil
         case .trailer: return MediaStore.videoFileURL(named: localVideoName) != nil || !previewVideoURL.isEmpty
-        case .details: return !name.trimmed.isEmpty && !platform.trimmed.isEmpty
+        case .details: return !name.trimmed.isEmpty
         case .opens: return hasLaunchMethod
         case .folders: return !folderIDs.isEmpty
         }
@@ -242,10 +245,19 @@ struct GameEditorView: View {
             case .trailer:
                 videoSection
             case .details:
+                if game == nil {
+                    Section {
+                        instructionCard([
+                            ("1.circle.fill", "Type the game's name. Matching games appear below it: tap the right one and genre, developer, release date, description and cover fill in by themselves."),
+                            ("2.circle.fill", "Go to How it opens and add the game's app ID. That's the only other thing needed to save."),
+                            ("sparkles", "Everything else is optional. After you save, missing artwork and info are looked up automatically."),
+                        ])
+                    } header: {
+                        Text("How to add a game")
+                    }
+                }
                 gameSection
                 detailsSection
-                findOnlineSection
-                appStoreSection
                 if game != nil {
                     Section {
                         Button("Delete game", role: .destructive) { confirmDelete = true }
@@ -393,117 +405,6 @@ struct GameEditorView: View {
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    // MARK: - App Store
-
-    private var appStoreSection: some View {
-        Section {
-            HStack {
-                TextField("Game name", text: $searchTerm)
-                    .textInputAutocapitalization(.words)
-                    .submitLabel(.search)
-                    .onSubmit(runSearch)
-                if isSearching {
-                    ProgressView()
-                } else {
-                    Button("Search", action: runSearch)
-                        .disabled(searchTerm.trimmed.isEmpty)
-                }
-            }
-            ForEach(results) { app in
-                Button {
-                    apply(app)
-                } label: {
-                    HStack(spacing: 12) {
-                        AsyncImage(url: URL(string: app.artworkUrl100 ?? "")) { image in
-                            image.resizable()
-                        } placeholder: {
-                            Color.gray.opacity(0.3)
-                        }
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(app.trackName).font(.body.weight(.semibold)).lineLimit(1)
-                            Text(app.sellerName ?? app.bundleId).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer()
-                        if Launcher.canCheckInstalled, Launcher.isInstalled(bundleID: app.bundleId) == true {
-                            Text("Installed")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.green)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(.green.opacity(0.15), in: Capsule())
-                        }
-                        if app.bundleId == bundleID.trimmed {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accentAlt)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            if isDownloading {
-                HStack {
-                    ProgressView()
-                    Text("Getting cover, screenshot and preview video")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            Text("Find on the App Store")
-        } footer: {
-            Text(searchMessage ?? "Fills in the app ID, artwork, description, screenshots and preview video. Only the name you type is sent to Apple.")
-        }
-    }
-
-    private func runSearch() {
-        let term = searchTerm.trimmed
-        guard !term.isEmpty else { return }
-        isSearching = true
-        searchMessage = nil
-        Task {
-            do {
-                let found = try await AppStoreSearch.search(term)
-                results = found
-                if found.isEmpty { searchMessage = "No apps found for \"\(term)\"." }
-            } catch {
-                searchMessage = "Couldn't reach the App Store. Check your connection and try again."
-            }
-            isSearching = false
-        }
-    }
-
-    private func apply(_ app: AppStoreApp) {
-        linkedApp = app
-        bundleID = app.bundleId
-        genre = app.primaryGenreName ?? genre
-        developer = app.artistName ?? app.sellerName ?? developer
-        if let text = app.description, !text.isEmpty { appDescription = text }
-        if !app.screenshots.isEmpty {
-            screenshotURLs.filter { $0.hasPrefix("local:") && !(game?.screenshotURLs.contains($0) ?? false) }
-                .forEach(MediaStore.deleteScreenshot)
-            screenshotURLs = app.screenshots
-        }
-        if name.trimmed.isEmpty { name = app.trackName }
-        if platform.trimmed.isEmpty { platform = "iOS" }
-        results = []
-        searchMessage = "Linked to \(app.trackName) (\(app.bundleId))."
-        let needsCover = coverData == nil
-        let needsBackdrop = backdropData == nil
-        isDownloading = true
-        Task {
-            if needsCover, let data = await AppStoreSearch.download(app.artworkUrl512) {
-                coverData = ImageProcessor.coverData(from: data)
-            }
-            if needsBackdrop, let data = await AppStoreSearch.download(app.bestScreenshot) {
-                backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
-            }
-            if let video = await AppStoreSearch.previewVideoURL(appID: app.trackId) {
-                previewVideoURL = video
-            }
-            isDownloading = false
-        }
-    }
-
     // MARK: - Game
 
     private var gameSection: some View {
@@ -605,47 +506,6 @@ struct GameEditorView: View {
             Text("Details")
         } footer: {
             Text("Shown on the game's detail screen. Find game fills these in from Wikipedia; you can change everything here.")
-        }
-    }
-
-    private var findOnlineSection: some View {
-        Section {
-            Button {
-                showInfoSearch = true
-            } label: {
-                if isLoadingInfo {
-                    HStack {
-                        ProgressView()
-                        Text("Getting game info…")
-                    }
-                } else {
-                    Label("Find game info online", systemImage: "globe")
-                }
-            }
-            .disabled(isLoadingInfo)
-            if let infoMessage {
-                Text(infoMessage).font(.footnote).foregroundStyle(.secondary)
-            }
-            Button {
-                importTarget = .ipa
-            } label: {
-                if isReadingIPA {
-                    HStack {
-                        ProgressView()
-                        Text("Reading IPA…")
-                    }
-                } else {
-                    Label("Read from IPA file", systemImage: "doc.zipper")
-                }
-            }
-            .disabled(isReadingIPA)
-            if let ipaMessage {
-                Text(ipaMessage).font(.footnote).foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Wikipedia and IPA files")
-        } footer: {
-            Text("Wikipedia fills in release date, genre, developer, publisher, description and, if missing, platform and cover. An IPA file gives the name, icon and app ID. Only the game name is sent online.")
         }
     }
 
@@ -1088,97 +948,107 @@ struct GameEditorView: View {
     // MARK: - Launch
 
     private var launchSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("App ID", systemImage: "bolt.fill").font(.subheadline.weight(.semibold))
-                TextField("com.mojang.minecraftpe", text: $bundleID)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.body.monospaced())
-                installedStatus
+        Group {
+            Section {
+                instructionCard([
+                    ("1.circle.fill", "Tap Read from IPA file and choose the game's .ipa. The app ID is filled in for you, plus the name and icon if they're empty."),
+                    ("2.circle.fill", "No IPA at hand? Copy the app ID from the app's info in FlareStore and paste it below. It looks like com.company.game."),
+                    ("checkmark.circle.fill", "That's it. IG Arcade opens the game directly with its app ID."),
+                ])
+            } header: {
+                Text("What to fill in")
             }
-            Button {
-                importTarget = .ipa
-            } label: {
-                if isReadingIPA {
-                    HStack {
-                        ProgressView()
-                        Text("Reading IPA…")
-                    }
-                } else {
-                    Label("Read app ID from IPA file", systemImage: "doc.zipper")
-                }
-            }
-            .disabled(isReadingIPA)
-            if let ipaMessage {
-                Text(ipaMessage).font(.footnote).foregroundStyle(.secondary)
-            }
-            if Launcher.installedAppsAvailable {
-            Button {
-                showInstalledApps = true
-            } label: {
-                Label("Choose from installed apps", systemImage: "square.grid.3x3.square")
-            }
-            }
-            Button {
-                let ok = Launcher.openApp(bundleID: bundleID.trimmed)
-                testMessage = ok ? nil : "iOS didn't open \(bundleID.trimmed). Check the app ID, or use a URL scheme or Shortcut instead."
-            } label: {
-                Label("Test app ID", systemImage: "play.circle")
-            }
-            .disabled(bundleID.trimmed.isEmpty)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Label("URL scheme", systemImage: "link").font(.subheadline.weight(.semibold))
-                TextField("minecraft://", text: $urlScheme)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.body.monospaced())
-            }
-            Button {
-                guard let url = Game.schemeURL(for: urlScheme) else { return }
-                openURL(url) { accepted in
-                    testMessage = accepted ? nil : "No installed app handles \(url.absoluteString)."
-                }
-            } label: {
-                Label("Test URL scheme", systemImage: "play.circle")
-            }
-            .disabled(Game.schemeURL(for: urlScheme) == nil)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Shortcut name", systemImage: "square.on.square").font(.subheadline.weight(.semibold))
-                HStack {
-                    TextField("Optional", text: $shortcutName)
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("App ID", systemImage: "bolt.fill").font(.subheadline.weight(.semibold))
+                    TextField("com.company.game", text: $bundleID)
+                        .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    if shortcutName.trimmed.isEmpty && !name.trimmed.isEmpty {
-                        Button("Use name") { shortcutName = name.trimmed }
-                            .font(.caption)
-                            .buttonStyle(.bordered)
+                        .font(.body.monospaced())
+                    installedStatus
+                }
+                Button {
+                    importTarget = .ipa
+                } label: {
+                    if isReadingIPA {
+                        HStack {
+                            ProgressView()
+                            Text("Reading IPA…")
+                        }
+                    } else {
+                        Label("Read from IPA file", systemImage: "doc.zipper")
                     }
                 }
-            }
-            Button {
-                if let url = Game.shortcutURL(for: shortcutName) { openURL(url) }
-            } label: {
-                Label("Test shortcut", systemImage: "play.circle")
-            }
-            .disabled(shortcutName.trimmed.isEmpty)
-            Button {
-                if let url = URL(string: "shortcuts://create-shortcut") { openURL(url) }
-            } label: {
-                Label("Create a shortcut in Shortcuts", systemImage: "square.on.square.badge.plus")
+                .disabled(isReadingIPA)
+                if let ipaMessage {
+                    Text(ipaMessage).font(.footnote).foregroundStyle(.secondary)
+                }
+                if Launcher.installedAppsAvailable {
+                    Button {
+                        showInstalledApps = true
+                    } label: {
+                        Label("Choose from installed apps", systemImage: "square.grid.3x3.square")
+                    }
+                }
+            } header: {
+                Text("App ID (needed)")
             }
 
-            if let testMessage {
-                Text(testMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+            Section {
+                DisclosureGroup(isExpanded: $showOtherLaunch) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("URL scheme", systemImage: "link").font(.subheadline.weight(.semibold))
+                        TextField("game://", text: $urlScheme)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.body.monospaced())
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Shortcut name", systemImage: "square.on.square").font(.subheadline.weight(.semibold))
+                        HStack {
+                            TextField("Name of a shortcut that opens the game", text: $shortcutName)
+                                .autocorrectionDisabled()
+                            if shortcutName.trimmed.isEmpty && !name.trimmed.isEmpty {
+                                Button("Use name") { shortcutName = name.trimmed }
+                                    .font(.caption)
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    Button {
+                        if let url = URL(string: "shortcuts://create-shortcut") { openURL(url) }
+                    } label: {
+                        Label("Create a shortcut in Shortcuts", systemImage: "square.on.square.badge.plus")
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Other ways to open it")
+                        Text("Optional. Only needed if the app ID doesn't work.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("IG Arcade tries the app ID first, then the URL scheme, then the Shortcut.")
             }
-        } header: {
-            Text("How to open the game")
-        } footer: {
-            Text("IG Arcade tries the app ID first, which opens the game directly without the Shortcuts app. Sideloaded games have an app ID too; pick it from installed apps or copy it from your sideloading app. If the app ID fails, the URL scheme is used, then the Shortcut. Fill in at least one.")
         }
+    }
+
+    /// Numbered steps at the top of a page: what to fill in and what not.
+    private func instructionCard(_ steps: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(steps.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: steps[index].0)
+                        .foregroundStyle(.tint)
+                    Text(steps[index].1)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     // MARK: - Save

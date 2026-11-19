@@ -59,8 +59,7 @@ struct GameDetailView: View {
         .tint(GamePalette.buttonColor(for: game))
         .environment(\.artworkTint, GamePalette.buttonColor(for: game))
         .overlay(alignment: .topLeading) {
-            GlassIconButton(symbol: "xmark", label: "Close") { dismiss() }
-                .tint(GamePalette.buttonColor(for: game))
+            CloseButton { dismiss() }
                 .padding(.leading, 20)
                 .padding(.top, 12)
         }
@@ -501,18 +500,26 @@ struct GameDetailView: View {
 
     private var stats: some View {
         // One row of equal cards, so there is never a gap. Platform is already in the badge and subtitle.
-        HStack(alignment: .top, spacing: 14) {
+        // Every card has a value and a subtitle, so they are all the same height.
+        let launched = game.playCount == 1 ? "Launched once" : "Launched \(game.playCount)×"
+        return HStack(alignment: .top, spacing: 14) {
             if let last = game.lastPlayed {
-                statTile("Last played", icon: "clock", value: last.formatted(date: .abbreviated, time: .omitted))
-                statTile("Play time", icon: "hourglass", value: game.playSeconds > 0 ? game.playTimeText : "–",
-                         detail: game.playCount == 1 ? "Launched once" : "Launched \(game.playCount)×")
+                statTile("Last played", icon: "clock", value: last.relativeText,
+                         detail: game.playSeconds >= 60 ? last.formatted(.dateTime.day().month()) : launched)
+                // Play time only once there is something measured.
+                if game.playSeconds >= 60 {
+                    statTile("Play time", icon: "hourglass", value: game.playTimeText, detail: launched)
+                }
             } else {
-                statTile("Played", icon: "play.circle", value: "Not yet")
+                statTile("Played", icon: "play.circle", value: "Not yet", detail: "Tap Play to start")
             }
             statTile("Released", icon: "calendar.badge.clock",
-                     value: game.releaseDate?.formatted(date: .abbreviated, time: .omitted) ?? "Unknown")
-            statTile("Added", icon: "calendar", value: game.createdAt.formatted(date: .abbreviated, time: .omitted))
+                     value: game.releaseDate?.relativeText ?? "Unknown",
+                     detail: game.releaseDate.map { $0.formatted(.dateTime.year()) } ?? "Add it in Edit")
+            statTile("Added", icon: "calendar", value: game.createdAt.relativeText,
+                     detail: game.createdAt.formatted(.dateTime.day().month()))
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func statTile(_ title: String, icon: String, value: String, detail: String? = nil) -> some View {
@@ -524,15 +531,13 @@ struct GameDetailView: View {
                 .font(.title3.bold())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            if let detail {
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
+            Text(detail ?? " ")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
@@ -560,11 +565,22 @@ struct GameDetailView: View {
                 Text(game.appDescription)
                     .font(.body)
                     .foregroundStyle(.secondary)
-                    .lineLimit(expanded ? nil : 6)
-                Button(expanded ? "Show less" : "Show more") {
-                    withAnimation(.snappy) { expanded.toggle() }
+                    .lineLimit(expanded ? nil : 4)
+                HStack(spacing: 16) {
+                    Button(expanded ? "Show less" : "Read more") {
+                        withAnimation(.snappy) { expanded.toggle() }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if !game.wikidataID.isEmpty,
+                       let link = URL(string: "https://www.wikidata.org/wiki/Special:GoToLinkedPage/enwiki/\(game.wikidataID)") {
+                        Link(destination: link) {
+                            Label("Source: Wikipedia · CC BY-SA", systemImage: "w.circle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                .font(.subheadline.weight(.semibold))
             } else {
                 Text("No description yet. Tap Edit to write one and add screenshots.")
                     .foregroundStyle(.secondary)
@@ -584,7 +600,7 @@ struct GameDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             infoRow("Developer", game.developer)
             infoRow("Publisher", game.publisher)
-            infoRow("Released", game.releaseDate?.formatted(date: .long, time: .omitted) ?? "")
+            infoRow("Released", game.releaseDate.map { "\($0.formatted(.dateTime.year())) · \($0.relativeText)" } ?? "")
             infoRow("Genre", game.genre)
             infoRow("Platform", game.platform)
             infoRow("Age rating", game.ageRating)
@@ -653,8 +669,35 @@ struct RemoteImageView: View {
     @State private var image: UIImage?
 
     var body: some View {
-        let aspect = self.aspect ?? image.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9
-        ZStack {
+        if let aspect { fixedShape(aspect) } else { naturalShape }
+    }
+
+    /// Fixed shape: the picture fills a 16:9 frame and is cropped, so every screenshot lines up.
+    private func fixedShape(_ aspect: CGFloat) -> some View {
+        Rectangle()
+            .fill(.white.opacity(0.06))
+            .aspectRatio(aspect, contentMode: .fit)
+            .frame(height: height)
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    ProgressView()
+                }
+            }
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+            .task(id: url) {
+                image = await MediaStore.remoteImage(url, maxPixel: 1200)
+            }
+    }
+
+    private var naturalShape: some View {
+        let aspect = image.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9
+        return ZStack {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
@@ -703,7 +746,7 @@ struct ScreenshotViewer: View {
             .tabViewStyle(.page)
             .ignoresSafeArea()
 
-            GlassIconButton(symbol: "xmark", label: "Close") { dismiss() }
+            CloseButton { dismiss() }
                 .padding(20)
         }
         .onAppear { selection = start }
