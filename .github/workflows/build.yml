@@ -79,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(grep 'MARKETING_VERSION' project.yml | head -1 | cut -d '"' -f 2)
+          VERSION=$(grep 'MARKETING_VERSION:' project.yml | head -1 | cut -d '"' -f 2)
           NOTES=$(git log -1 --pretty=%B | grep -v 'Co-Authored-By' | sed 's/ \[skip ci\]//')
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             gh release upload "v$VERSION" IGArcade-unsigned.ipa --clobber
