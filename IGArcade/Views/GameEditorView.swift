@@ -68,7 +68,8 @@ struct GameEditorView: View {
     @State private var saved = false
     @State private var showInstalledApps = false
 
-    private enum ImportTarget { case cover, backdrop, video, ipa }
+    private enum ImportTarget { case cover, backdrop, video, ipa, screenshots }
+    @State private var showScreenshotPhotos = false
 
     @State private var ipaMessage: String?
     @State private var isReadingIPA = false
@@ -141,15 +142,23 @@ struct GameEditorView: View {
                         if isDirty { confirmDiscard = true } else { dismiss() }
                     }
                 }
-                if game == nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Save & add another") { save(addAnother: true) }
+                ToolbarItem(placement: .confirmationAction) {
+                    if game == nil {
+                        // Tap saves; long press offers "Save & add another".
+                        Menu {
+                            Button("Save & add another", systemImage: "plus") { save(addAnother: true) }
+                        } label: {
+                            Text("Save").bold()
+                        } primaryAction: {
+                            save()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!canSave)
+                    } else {
+                        Button { save() } label: { Text("Save").bold() }
+                            .buttonStyle(.borderedProminent)
                             .disabled(!canSave)
                     }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(!canSave)
                 }
             }
             .interactiveDismissDisabled(isDirty)
@@ -164,13 +173,19 @@ struct GameEditorView: View {
             .onChange(of: backdropItem) { _, item in loadPhoto(item, into: .backdrop) }
             .photosPicker(isPresented: $showCoverPhotos, selection: $coverItem, matching: .images)
             .photosPicker(isPresented: $showBackdropPhotos, selection: $backdropItem, matching: .images)
+            .photosPicker(isPresented: $showScreenshotPhotos, selection: $screenshotItems, maxSelectionCount: 10, matching: .images)
             .task(id: name) { await suggest(for: name) }
             .onChange(of: videoItem) { _, item in loadVideo(item) }
             .onChange(of: screenshotItems) { _, items in addScreenshots(items) }
             .fileImporter(isPresented: Binding(get: { importTarget != nil }, set: { if !$0 { importTarget = nil } }),
-                          allowedContentTypes: importTypes) { result in
+                          allowedContentTypes: importTypes,
+                          allowsMultipleSelection: importTarget == .screenshots) { result in
                 let target = importTarget
-                guard case .success(let url) = result, let target else { return }
+                guard case .success(let urls) = result, let url = urls.first, let target else { return }
+                if target == .screenshots {
+                    addScreenshotFiles(urls)
+                    return
+                }
                 if target == .ipa {
                     readIPA(url)
                     return
@@ -262,16 +277,7 @@ struct GameEditorView: View {
         Form {
             switch currentPage {
             case .art:
-                Section {
-                    Label {
-                        Text("IG Arcade tries to find the best quality image by itself. For the best result it's recommended to search for the picture yourself and add it manually: tap an image below, then Find online, Photos or Files.")
-                            .font(.subheadline)
-                    } icon: {
-                        Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
-                    }
-                }
-                coverSection
-                backdropSection
+                artworkSection
                 screenshotsSection
             case .trailer:
                 videoSection
@@ -392,38 +398,8 @@ struct GameEditorView: View {
 
     /// Small live card at the top of the sidebar: cover, name and the key details.
     private var miniPreview: some View {
-        let cover = MediaStore.image(data: coverData, key: "editor-cover-\(coverData?.count ?? 0)-\(coverData?.hashValue ?? 0)", maxPixel: 300)
-        let meta = [platform.trimmed, releaseDate.map { $0.formatted(.dateTime.year()) } ?? "", genre.trimmed]
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
-        return HStack(spacing: 12) {
-            Rectangle()
-                .fill(Theme.placeholder(for: name.trimmed))
-                .overlay {
-                    if let cover {
-                        Image(uiImage: cover).resizable().scaledToFill()
-                    } else {
-                        Image(systemName: "photo.badge.plus").foregroundStyle(.white.opacity(0.8))
-                    }
-                }
-                .frame(width: 60, height: 80)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(alignment: .topLeading) {
-                    PlatformBadge(platform: platform).scaleEffect(0.8, anchor: .topLeading).padding(4)
-                }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name.trimmed.isEmpty ? "New game" : name.trimmed)
-                    .font(.headline)
-                    .lineLimit(2)
-                Text(meta.isEmpty ? "No details yet" : meta)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        EditorPreviewCard(name: name.trimmed, platform: platform.trimmed, year: releaseDate.map { $0.formatted(.dateTime.year()) } ?? "",
+                          genre: genre.trimmed, coverData: coverData, isFilling: isLoadingInfo || isFindingArt)
     }
 
     // MARK: - Game
@@ -749,17 +725,19 @@ struct GameEditorView: View {
                     .padding(.vertical, 4)
                 }
             }
-            PhotosPicker(selection: $screenshotItems, maxSelectionCount: 10, matching: .images) {
-                if isAddingScreenshots {
-                    HStack {
-                        ProgressView()
-                        Text("Adding screenshots…")
-                    }
-                } else {
-                    Label("Add screenshots from Photos", systemImage: "photo.stack")
+            if isAddingScreenshots {
+                HStack {
+                    ProgressView()
+                    Text("Adding screenshots…")
+                }
+            } else {
+                Button { showScreenshotPhotos = true } label: {
+                    Label("Add from Photos", systemImage: "photo.on.rectangle")
+                }
+                Button { importTarget = .screenshots } label: {
+                    Label("Add from Files", systemImage: "folder")
                 }
             }
-            .disabled(isAddingScreenshots)
             if !screenshotURLs.isEmpty {
                 Button(role: .destructive) {
                     screenshotURLs.forEach { reference in
@@ -773,8 +751,20 @@ struct GameEditorView: View {
         } header: {
             Text("Screenshots")
         } footer: {
-            Text("Shown in the gallery on the detail screen. Your own screenshots are stored on this iPad.")
+            Text("Fetched automatically from Steam or the Xbox Store after saving, if you don't add your own. Shown in the gallery on the game page.")
         }
+    }
+
+    private func addScreenshotFiles(_ urls: [URL]) {
+        isAddingScreenshots = true
+        for url in urls.prefix(10) {
+            let accessing = url.startAccessingSecurityScopedResource()
+            if let data = try? Data(contentsOf: url), let reference = MediaStore.saveScreenshot(data) {
+                screenshotURLs.append(reference)
+            }
+            if accessing { url.stopAccessingSecurityScopedResource() }
+        }
+        isAddingScreenshots = false
     }
 
     private func addScreenshots(_ items: [PhotosPickerItem]) {
@@ -800,71 +790,49 @@ struct GameEditorView: View {
 
     // MARK: - Images
 
-    private var coverSection: some View {
+    /// Cover and background side by side; each tile is its own menu (Find online, Photos, Files, Remove).
+    private var artworkSection: some View {
         Section {
-            HStack {
-                Spacer()
-                imageMenu(hasImage: coverData != nil,
-                          online: { findArtwork = .cover },
-                          photos: { showCoverPhotos = true },
-                          files: { importTarget = .cover },
-                          remove: { coverData = nil }) {
-                    imagePreview(coverData, width: 120, height: 160, placeholder: "photo.badge.plus")
+            HStack(alignment: .top, spacing: 16) {
+                artworkTile(title: "Cover") {
+                    imageMenu(hasImage: coverData != nil,
+                              online: { findArtwork = .cover },
+                              photos: { showCoverPhotos = true },
+                              files: { importTarget = .cover },
+                              remove: { coverData = nil }) {
+                        imagePreview(coverData, width: 96, height: 128, placeholder: "photo.badge.plus")
+                    }
                 }
-                Spacer()
+                artworkTile(title: "Background") {
+                    imageMenu(hasImage: backdropData != nil,
+                              online: { findArtwork = .background },
+                              photos: { showBackdropPhotos = true },
+                              files: { importTarget = .backdrop },
+                              remove: { backdropData = nil }) {
+                        imagePreview(backdropData, width: 228, height: 128, placeholder: "photo.on.rectangle.angled")
+                    }
+                }
+                Spacer(minLength: 0)
             }
             .listRowBackground(Color.clear)
-            Button { findArtwork = .cover } label: {
-                Label("Find online", systemImage: "sparkle.magnifyingglass")
-            }
-            PhotosPicker(selection: $coverItem, matching: .images) {
-                Label("Choose from Photos", systemImage: "photo.on.rectangle")
-            }
-            Button { importTarget = .cover } label: {
-                Label("Choose from Files", systemImage: "folder")
-            }
-            if coverData != nil {
-                Button(role: .destructive) { coverData = nil } label: {
-                    Label("Remove artwork", systemImage: "trash")
-                }
-            }
         } header: {
-            Text("Artwork")
+            Label {
+                Text("Found automatically after saving. Want a specific image? Tap a tile.")
+                    .textCase(nil)
+            } icon: {
+                Image(systemName: "lightbulb.fill").foregroundStyle(.tint)
+            }
+        } footer: {
+            Text("The background is shown behind the carousel and on the game page when there's no trailer. Landscape works best.")
         }
     }
 
-    private var backdropSection: some View {
-        Section {
-            HStack {
-                Spacer()
-                imageMenu(hasImage: backdropData != nil,
-                          online: { findArtwork = .background },
-                          photos: { showBackdropPhotos = true },
-                          files: { importTarget = .backdrop },
-                          remove: { backdropData = nil }) {
-                    imagePreview(backdropData, width: 240, height: 135, placeholder: "photo.on.rectangle.angled")
-                }
-                Spacer()
-            }
-            .listRowBackground(Color.clear)
-            Button { findArtwork = .background } label: {
-                Label("Find online", systemImage: "sparkle.magnifyingglass")
-            }
-            PhotosPicker(selection: $backdropItem, matching: .images) {
-                Label("Choose from Photos", systemImage: "photo.on.rectangle")
-            }
-            Button { importTarget = .backdrop } label: {
-                Label("Choose from Files", systemImage: "folder")
-            }
-            if backdropData != nil {
-                Button(role: .destructive) { backdropData = nil } label: {
-                    Label("Remove background image", systemImage: "trash")
-                }
-            }
-        } header: {
-            Text("Background image")
-        } footer: {
-            Text("Shown when there is no video, and by the Game screenshot background. A landscape screenshot looks best.")
+    private func artworkTile<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            content()
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -877,6 +845,7 @@ struct GameEditorView: View {
                                           @ViewBuilder label: () -> Content) -> some View {
         Menu {
             Button(action: online) { Label("Find online", systemImage: "sparkle.magnifyingglass") }
+                .disabled(name.trimmed.isEmpty)
             Button(action: photos) { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
             Button(action: files) { Label("Choose from Files", systemImage: "folder") }
             if hasImage {
@@ -934,7 +903,7 @@ struct GameEditorView: View {
             if let processed = ImageProcessor.coverData(from: data) { coverData = processed }
         case .backdrop:
             if let processed = ImageProcessor.coverData(from: data, maxDimension: 2560) { backdropData = processed }
-        case .video, .ipa:
+        case .video, .ipa, .screenshots:
             break
         }
     }
@@ -1241,5 +1210,63 @@ struct GameEditorView: View {
         saved = true
         dismiss()
         onDeleted?()
+    }
+}
+
+/// Small live card at the top of the Add/Edit sidebar. Its own view with plain inputs,
+/// so it redraws on every keystroke in the Name field and as soon as artwork arrives.
+private struct EditorPreviewCard: View {
+    let name: String
+    let platform: String
+    let year: String
+    let genre: String
+    let coverData: Data?
+    let isFilling: Bool
+
+    var body: some View {
+        let meta = [platform, year, genre].filter { !$0.isEmpty }.joined(separator: " · ")
+        let cover = MediaStore.image(data: coverData,
+                                     key: "editor-cover-\(coverData?.count ?? 0)-\(coverData?.hashValue ?? 0)",
+                                     maxPixel: 300)
+        HStack(spacing: 12) {
+            Rectangle()
+                .fill(Theme.placeholder(for: name))
+                .overlay {
+                    if let cover {
+                        Image(uiImage: cover).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "photo.badge.plus").foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .frame(width: 60, height: 80)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(alignment: .topLeading) {
+                    if !platform.isEmpty {
+                        PlatformBadge(platform: platform).scaleEffect(0.8, anchor: .topLeading).padding(4)
+                    }
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name.isEmpty ? "New game" : name)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .contentTransition(.opacity)
+                Group {
+                    if isFilling {
+                        Text("Filling in…")
+                    } else if meta.isEmpty {
+                        Text(name.isEmpty ? "Type a name to start" : "Pick a match to fill in details")
+                    } else {
+                        Text(meta)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .animation(.snappy, value: coverData?.count)
     }
 }

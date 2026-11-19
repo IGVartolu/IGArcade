@@ -55,6 +55,11 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.25", [
+            "Add Game: one Save button (long press for Save & add another)",
+            "Artwork page: cover and background side by side, tap a tile to change it",
+            "Screenshots can be added from Files too; the preview card updates as you type",
+        ]),
         ("1.24", [
             "Add Game: name first, one-line help, details fold away until you pick a match",
             "Picking a match finds sharp artwork straight away and sets the platform",
