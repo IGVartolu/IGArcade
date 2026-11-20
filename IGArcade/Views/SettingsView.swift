@@ -105,6 +105,10 @@ struct SettingsView: View {
     @State private var totalSize: Int64 = 0
     @State private var spaceItems: [MediaStore.SpaceItem]?
     @State private var isScanningSpace = false
+    @State private var pendingDelete: MediaStore.SpaceItem?
+    @State private var foreignBytes: Int64 = 0
+    @State private var confirmDeleteForeign = false
+    @State private var isDeleting = false
     @State private var confirmClearCache = false
     @State private var refreshProgress: (done: Int, total: Int)?
     @State private var isCheckingUpdate = false
@@ -598,7 +602,33 @@ struct SettingsView: View {
                         }
                         .padding(.leading, CGFloat(item.depth) * 16)
                         .accessibilityElement(children: .combine)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if MediaStore.canDelete(item) {
+                                Button(role: .destructive) { pendingDelete = item } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                        .contextMenu {
+                            if MediaStore.canDelete(item) {
+                                Button(role: .destructive) { pendingDelete = item } label: {
+                                    Label("Delete \(item.name)", systemImage: "trash")
+                                }
+                            }
+                        }
                     }
+                }
+                if foreignBytes >= 1_000_000 {
+                    Button(role: .destructive) { confirmDeleteForeign = true } label: {
+                        HStack {
+                            Label("Delete files IG Arcade didn't make (\(MediaStore.formatted(foreignBytes)))", systemImage: "trash")
+                            if isDeleting {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(isDeleting)
                 }
                 Button {
                     Task { await scanSpace() }
@@ -615,15 +645,43 @@ struct SettingsView: View {
             } header: {
                 Text("What's using space")
             } footer: {
-                Text("The biggest folders and files IG Arcade keeps on this iPad, also the hidden ones the Files app doesn't show. Only looks, deletes nothing.")
+                Text("The biggest folders and files IG Arcade keeps on this iPad, also the hidden ones the Files app doesn't show. Swipe left on a file or folder in Documents, tmp or Caches to delete it. Your games, IG Arcade's library, your videos and screenshots can't be deleted here.")
+            }
+            .confirmationDialog("Delete \(pendingDelete?.name ?? "")?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                                titleVisibility: .visible, presenting: pendingDelete) { item in
+                Button("Delete \(MediaStore.formatted(item.size))", role: .destructive) {
+                    Task { await runDelete { MediaStore.delete(item) } }
+                }
+            } message: { item in
+                Text("\(item.id)
+
+This can't be undone. Installed games and IG Arcade's library aren't affected.")
+            }
+            .confirmationDialog("Delete files IG Arcade didn't make?", isPresented: $confirmDeleteForeign, titleVisibility: .visible) {
+                Button("Delete \(MediaStore.formatted(foreignBytes))", role: .destructive) {
+                    Task { await runDelete { MediaStore.deleteForeignFiles() } }
+                }
+            } message: {
+                Text("Empties the Documents and temporary folders: the Switch game folders and IPA files in the list. This can't be undone. Installed games, IG Arcade's library, your videos and screenshots aren't affected.")
             }
         }
     }
 
+    private func runDelete(_ work: @escaping @Sendable () -> Void) async {
+        isDeleting = true
+        await Task.detached(priority: .userInitiated) { work() }.value
+        isDeleting = false
+        await scanSpace()
+        await measureStorage()
+    }
+
     private func scanSpace() async {
         isScanningSpace = true
-        let items = await Task.detached(priority: .userInitiated) { MediaStore.spaceBreakdown() }.value
+        let (items, foreign) = await Task.detached(priority: .userInitiated) {
+            (MediaStore.spaceBreakdown(), MediaStore.foreignSize())
+        }.value
         withAnimation(.snappy) { spaceItems = items }
+        foreignBytes = foreign
         isScanningSpace = false
     }
 

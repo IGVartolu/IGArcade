@@ -350,6 +350,42 @@ enum MediaStore {
         return rows
     }
 
+    // MARK: - Files IG Arcade didn't make
+
+    /// Folders IG Arcade itself never writes to (Documents) or only uses briefly (tmp, caches).
+    /// Anything inside them may be deleted from the space list; IG Arcade's library, videos,
+    /// screenshots and settings live elsewhere and can't be deleted this way.
+    private static let deletableRoots = ["Documents/", "tmp/", "Library/Caches/"]
+
+    static func canDelete(_ item: SpaceItem) -> Bool {
+        deletableRoots.contains { item.id.hasPrefix($0) && item.id.count > $0.count }
+    }
+
+    static func delete(_ item: SpaceItem) {
+        guard canDelete(item), !item.id.contains("..") else { return }
+        let url = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent(item.id)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    private static var foreignFolders: [URL] {
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        return [home.appendingPathComponent("Documents", isDirectory: true), FileManager.default.temporaryDirectory]
+    }
+
+    /// Size of Documents and tmp: files IG Arcade didn't make or doesn't need any more.
+    static func foreignSize() -> Int64 {
+        foreignFolders.reduce(0) { $0 + size(of: $1) }
+    }
+
+    /// Empties Documents and tmp (the folders themselves stay).
+    static func deleteForeignFiles() {
+        for folder in foreignFolders {
+            for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
     /// Database file plus its write-ahead log and the folder with its large attachments (artwork).
     static func databaseSize(storeURL: URL?) -> Int64 {
         guard let storeURL else { return 0 }

@@ -55,6 +55,9 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.28", [
+            "Delete files from What's using space: swipe a file or folder, or delete everything IG Arcade didn't make at once",
+        ]),
         ("1.27", [
             "Storage: What's using space shows the biggest folders and files, also hidden ones",
             "Game library size is measured at the real database",
