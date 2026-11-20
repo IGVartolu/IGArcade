@@ -55,6 +55,11 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.26", [
+            "Much smaller image cache: screen-size copies, capped at 500 MB",
+            "Gallery images are no longer saved; the big cache from older versions is removed once",
+            "Storage shows IG Arcade's total size and what takes the space",
+        ]),
         ("1.25", [
             "Add Game: one Save button (long press for Save & add another)",
             "Artwork page: cover and background side by side, tap a tile to change it",

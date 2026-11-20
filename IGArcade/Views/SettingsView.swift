@@ -100,6 +100,9 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var cacheSize: Int64 = 0
     @State private var videosSize: Int64 = 0
+    @State private var screenshotsSize: Int64 = 0
+    @State private var librarySize: Int64 = 0
+    @State private var totalSize: Int64 = 0
     @State private var confirmClearCache = false
     @State private var refreshProgress: (done: Int, total: Int)?
     @State private var isCheckingUpdate = false
@@ -175,13 +178,13 @@ struct SettingsView: View {
         } message: {
             Text("Add keeps your current games and updates matching ones. Replace deletes your current games first.")
         }
-        .confirmationDialog("Clear cached screenshots?", isPresented: $confirmClearCache, titleVisibility: .visible) {
+        .confirmationDialog("Clear cached images?", isPresented: $confirmClearCache, titleVisibility: .visible) {
             Button("Clear cache", role: .destructive) {
                 MediaStore.clearCache()
                 Task { await measureStorage() }
             }
         } message: {
-            Text("Removes downloaded screenshots. They download again when needed. Your own videos, artwork and background images are kept.")
+            Text("Removes downloaded screenshots and gallery images. They download again when needed. Your games, their artwork and your own videos and screenshots are kept.")
         }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -558,10 +561,18 @@ struct SettingsView: View {
                 Text("One file with all games, folders, artwork, play stats, platform logos and settings. Your own videos aren't included.")
             }
 
-            Section("Storage") {
-                LabeledContent("Cached screenshots", value: MediaStore.formatted(cacheSize))
+            Section {
+                LabeledContent("IG Arcade in total", value: MediaStore.formatted(totalSize))
+                    .font(.body.weight(.semibold))
+                LabeledContent("Game library", value: MediaStore.formatted(librarySize))
+                LabeledContent("Your screenshots", value: MediaStore.formatted(screenshotsSize))
                 LabeledContent("Your videos", value: MediaStore.formatted(videosSize))
-                Button("Clear cached screenshots", role: .destructive) { confirmClearCache = true }
+                LabeledContent("Cached images", value: "\(MediaStore.formatted(cacheSize)) of \(MediaStore.formatted(MediaStore.cacheLimit))")
+                Button("Clear cached images", role: .destructive) { confirmClearCache = true }
+            } header: {
+                Text("Storage")
+            } footer: {
+                Text("Game library is your games with their covers, backgrounds and details. Cached images are downloaded screenshots; they never take more than \(MediaStore.formatted(MediaStore.cacheLimit)), the oldest are removed first.")
             }
         }
     }
@@ -691,11 +702,18 @@ struct SettingsView: View {
     private func measureStorage() async {
         let cacheURL = MediaStore.cacheDirectory
         let videosURL = MediaStore.videosDirectory
+        let shotsURL = MediaStore.screenshotsDirectory
+        let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let homeURL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         let sizes = await Task.detached(priority: .utility) {
-            (MediaStore.size(of: cacheURL), MediaStore.size(of: videosURL))
+            (MediaStore.size(of: cacheURL), MediaStore.size(of: videosURL), MediaStore.size(of: shotsURL),
+             MediaStore.size(of: supportURL), MediaStore.size(of: homeURL))
         }.value
         cacheSize = sizes.0
         videosSize = sizes.1
+        screenshotsSize = sizes.2
+        librarySize = max(0, sizes.3 - sizes.1 - sizes.2)
+        totalSize = sizes.4
     }
 
     private func refreshAllMedia() async {

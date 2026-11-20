@@ -233,6 +233,8 @@ struct HomeView: View {
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .task {
+            // Keep the image cache small (and remove the big originals older versions kept).
+            await Task.detached(priority: .background) { MediaStore.cleanUpOldCache() }.value
             // Once per start: remove media files that no game uses.
             // Read straight from the database; skip entirely if that fails, so nothing in use is deleted.
             guard let stored = try? context.fetch(FetchDescriptor<Game>()) else { return }

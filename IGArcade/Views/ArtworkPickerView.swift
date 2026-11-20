@@ -320,10 +320,10 @@ private struct ArtworkTile: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.1)))
             .contentShape(Rectangle())
             .task(id: candidate.url) {
-                var loaded = await MediaStore.remoteImage(candidate.url, maxPixel: 700)
+                var loaded = await MediaStore.remoteImage(candidate.url, maxPixel: 700, persist: false)
                 var source = candidate.url
                 if loaded == nil, let fallback = candidate.fallbackURL {
-                    loaded = await MediaStore.remoteImage(fallback, maxPixel: 700)
+                    loaded = await MediaStore.remoteImage(fallback, maxPixel: 700, persist: false)
                     source = fallback
                 }
                 guard !Task.isCancelled else { return }

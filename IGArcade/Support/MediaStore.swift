@@ -92,8 +92,17 @@ enum MediaStore {
         try? FileManager.default.removeItem(at: screenshotsDirectory.appendingPathComponent(String(reference.dropFirst(6))))
     }
 
-    /// Loads an App Store screenshot (disk cached) or one of your own ("local:").
-    static func remoteImage(_ urlString: String, maxPixel: CGFloat = 1600) async -> UIImage? {
+    /// Longest side of the copies kept on disk: sharp full screen on an iPad, a fraction of a 4K original.
+    private static let cachedPixel: CGFloat = 2400
+    /// The disk cache never grows past this; the oldest images go first.
+    static let cacheLimit: Int64 = 500 * 1024 * 1024
+
+    /// Original pixel sizes of downloaded images (for the 4K / 2K / HD badges), also for images not kept on disk.
+    private static let pixelSizes = NSCache<NSString, NSValue>()
+
+    /// Loads an online screenshot or artwork, or one of your own ("local:").
+    /// `persist: false` keeps it in memory only (gallery tiles you just browse past).
+    static func remoteImage(_ urlString: String, maxPixel: CGFloat = 1600, persist: Bool = true) async -> UIImage? {
         let cacheKey = "remote-\(urlString)-\(Int(maxPixel))" as NSString
         if let cached = memory.object(forKey: cacheKey) { return cached }
 
@@ -104,26 +113,98 @@ enum MediaStore {
             return image
         }
 
-        let file = cacheDirectory.appendingPathComponent(hash(urlString) + ".img")
+        let name = hash(urlString)
+        let file = cacheDirectory.appendingPathComponent(name + ".jpg")
         var data = try? Data(contentsOf: file)
-        if data == nil, let url = URL(string: urlString),
-           let downloaded = try? await URLSession.shared.data(from: url).0 {
+        if data != nil {
+            // Mark as recently used, so trimming removes other images first.
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        } else if let url = URL(string: urlString),
+                  let downloaded = try? await URLSession.shared.data(from: url).0 {
+            if let size = pixelSize(of: downloaded) {
+                pixelSizes.setObject(NSValue(cgSize: size), forKey: urlString as NSString)
+                if persist {
+                    try? "\(Int(size.width))x\(Int(size.height))".write(to: cacheDirectory.appendingPathComponent(name + ".size"),
+                                                                         atomically: true, encoding: .utf8)
+                }
+            }
+            if persist, let small = downsample(downloaded, maxPixel: cachedPixel)?.jpegData(compressionQuality: 0.8) {
+                try? small.write(to: file, options: .atomic)
+                noteWrite(small.count)
+            }
             data = downloaded
-            try? downloaded.write(to: file, options: .atomic)
         }
         guard let data, let image = downsample(data, maxPixel: maxPixel) else { return nil }
         memory.setObject(image, forKey: cacheKey, cost: cost(of: image))
         return image
     }
 
-    /// Full pixel size of a remote image that remoteImage(_:) has already downloaded.
+    /// Original pixel size of an online image that remoteImage(_:) has loaded.
     static func remotePixelSize(_ urlString: String) -> CGSize? {
-        let file = cacheDirectory.appendingPathComponent(hash(urlString) + ".img")
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+        if let value = pixelSizes.object(forKey: urlString as NSString) { return value.cgSizeValue }
+        let file = cacheDirectory.appendingPathComponent(hash(urlString) + ".size")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        let parts = text.split(separator: "x").compactMap { Double($0) }
+        guard parts.count == 2 else { return nil }
+        return CGSize(width: parts[0], height: parts[1])
+    }
+
+    private static func pixelSize(of data: Data) -> CGSize? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
               let height = properties[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
         return CGSize(width: width, height: height)
+    }
+
+    // MARK: - Cache limit
+
+    private static let writeLock = NSLock()
+    private static var bytesSinceTrim: Int = 0
+
+    /// After about 50 MB of new images, trim the cache in the background.
+    private static func noteWrite(_ bytes: Int) {
+        writeLock.lock()
+        bytesSinceTrim += bytes
+        let due = bytesSinceTrim > 50 * 1024 * 1024
+        if due { bytesSinceTrim = 0 }
+        writeLock.unlock()
+        if due { Task.detached(priority: .utility) { trimCache() } }
+    }
+
+    /// Deletes the least recently used images until the cache is under the limit.
+    static func trimCache(limit: Int64 = cacheLimit) {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        let files = (try? FileManager.default.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: keys)) ?? []
+        var entries = files.compactMap { url -> (url: URL, size: Int64, date: Date)? in
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
+            return (url, Int64(values.fileSize ?? 0), values.contentModificationDate ?? .distantPast)
+        }
+        var total = entries.reduce(0) { $0 + $1.size }
+        guard total > limit else { return }
+        entries.sort { $0.date < $1.date }
+        for entry in entries where total > limit {
+            try? FileManager.default.removeItem(at: entry.url)
+            total -= entry.size
+        }
+    }
+
+    /// Once per cache format: removes the full-size originals older versions kept (up to many GB),
+    /// plus leftover temporary files.
+    static func cleanUpOldCache() {
+        let key = "mediaCacheFormat"
+        if UserDefaults.standard.integer(forKey: key) < 2 {
+            try? FileManager.default.removeItem(at: cacheDirectory)
+            URLCache.shared.removeAllCachedResponses()
+            UserDefaults.standard.set(2, forKey: key)
+        }
+        let tmp = FileManager.default.temporaryDirectory
+        let dayAgo = Date().addingTimeInterval(-86_400)
+        for url in (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if date < dayAgo { try? FileManager.default.removeItem(at: url) }
+        }
+        trimCache()
     }
 
     private static func hash(_ string: String) -> String {
