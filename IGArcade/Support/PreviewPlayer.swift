@@ -53,6 +53,12 @@ final class PreviewPlayer: ObservableObject {
         stop()
         currentGameID = gameID
         currentURL = url
+        // A trailer and a theme song never play together.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { ThemePlayer.shared.stop() }
+        } else {
+            Task { @MainActor in ThemePlayer.shared.stop() }
+        }
 
         let item = AVPlayerItem(asset: AVURLAsset(url: url))
         // Previews sit behind the UI, so 720p is plenty and saves data and decoding power.

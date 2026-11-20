@@ -146,6 +146,36 @@ enum GameInfoService {
         return result
     }
 
+    // MARK: - Store and video IDs
+
+    /// Exact store pages and trailers Wikidata lists for a game, so no guessing by name is needed.
+    struct StoreIDs {
+        var steamAppIDs: [Int] = []
+        var playStationConcepts: [String] = []
+        var playStationProducts: [String] = []
+        var youTubeVideos: [String] = []
+        var isEmpty: Bool { steamAppIDs.isEmpty && playStationConcepts.isEmpty && playStationProducts.isEmpty && youTubeVideos.isEmpty }
+    }
+
+    static func storeIDs(for id: String) async -> StoreIDs {
+        guard !id.isEmpty, let found = try? await entities([id], props: "claims"),
+              let entity = found[id] else { return StoreIDs() }
+        let claims = (entity["claims"] as? [String: Any]) ?? [:]
+        var result = StoreIDs()
+        result.steamAppIDs = stringValues(claims, "P1733").compactMap(Int.init)          // Steam application ID
+        result.playStationConcepts = stringValues(claims, "P12332")                       // PlayStation Store concept ID
+        result.playStationProducts = stringValues(claims, "P5944") + stringValues(claims, "P5971") // PS Store NA / EU
+        result.youTubeVideos = stringValues(claims, "P1651")                              // YouTube video ID (trailers)
+        return result
+    }
+
+    /// External IDs are plain strings in Wikidata.
+    private static func stringValues(_ claims: [String: Any], _ property: String) -> [String] {
+        ((claims[property] as? [[String: Any]]) ?? []).compactMap { statement in
+            ((statement["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any])?["value"] as? String
+        }
+    }
+
     // MARK: - Wikidata helpers
 
     private static func entities(_ ids: [String], props: String, siteFilter: String? = nil) async throws -> [String: [String: Any]] {

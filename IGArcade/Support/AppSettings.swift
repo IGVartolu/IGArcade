@@ -38,12 +38,21 @@ enum AppSettings {
     static let continueRow = "continueRow"
     static let trailerIgnoresSilent = "trailerIgnoresSilent"
     static let uiVolume = "uiVolume"
+    static let sourcePlayStation = "sourcePlayStation"
+    static let sourceArchive = "sourceArchive"
+    static let sourceYouTube = "sourceYouTube"
+    /// Play the selected game's theme song (when no trailer plays).
+    static let themeSongs = "themeSongs"
+    static let themeVolume = "themeVolume"
+    /// Look for theme songs on Apple Music and Deezer (30-second previews).
+    static let themeSearch = "themeSearch"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
         videoPosition, platformBadges, navigationSounds, startupSound, detailLayout, navSoundStyle, launchSoundStyle, startupSoundStyle,
         ambientToneStyle, effectStyle, previewVolume, sourceWikipedia, sourceSteam, sourceRetro, sourceAppStore, sourceNintendo, sourceXbox, effectCoverColors, statusBar, continueRow, trailerIgnoresSilent, uiVolume,
+        sourcePlayStation, sourceArchive, sourceYouTube, themeSongs, themeVolume, themeSearch,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.

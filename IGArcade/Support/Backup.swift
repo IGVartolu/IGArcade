@@ -33,6 +33,8 @@ struct BackupFile: Codable {
         var releaseDate: Date?
         var wikidataID: String?
         var playSeconds: Double?
+        var themeURL: String?
+        var themeTitle: String?
     }
 
     struct FolderRecord: Codable {
@@ -76,7 +78,7 @@ enum BackupService {
                                   ageRating: game.ageRating, previewVideoURL: game.previewVideoURL,
                                   sortOrder: game.sortOrder, folderIDs: game.folderIDs,
                                   publisher: game.publisher, releaseDate: game.releaseDate, wikidataID: game.wikidataID,
-                                  playSeconds: game.playSeconds)
+                                  playSeconds: game.playSeconds, themeURL: game.themeURL, themeTitle: game.themeTitle)
         }
         var file = BackupFile(exportedAt: .now, settings: settings, games: records)
         file.folders = folders.map { BackupFile.FolderRecord(uuid: $0.uuid, name: $0.name, icon: $0.icon, colorHex: $0.colorHex, sortOrder: $0.sortOrder,
@@ -148,6 +150,8 @@ enum BackupService {
             game.releaseDate = record.releaseDate ?? game.releaseDate
             game.wikidataID = record.wikidataID ?? game.wikidataID
             game.playSeconds = record.playSeconds ?? game.playSeconds
+            game.themeURL = record.themeURL ?? game.themeURL
+            game.themeTitle = record.themeTitle ?? game.themeTitle
         }
         try? context.save()
 

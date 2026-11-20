@@ -24,7 +24,7 @@ enum Theme {
 }
 
 enum LayoutMode: String, CaseIterable, Identifiable {
-    case carousel, library, hero, split
+    case carousel, library, hero, split, showcase
     var id: String { rawValue }
 
     var title: String {
@@ -33,6 +33,7 @@ enum LayoutMode: String, CaseIterable, Identifiable {
         case .library: return "Grid"
         case .hero: return "Hero"
         case .split: return "List"
+        case .showcase: return "Showcase"
         }
     }
 
@@ -42,6 +43,7 @@ enum LayoutMode: String, CaseIterable, Identifiable {
         case .library: return "Sidebar, search and a dense cover grid"
         case .hero: return "Continue-playing banner with shelves"
         case .split: return "Game list with a large detail panel"
+        case .showcase: return "Cover grid with a details panel; the trailer plays in the panel"
         }
     }
 
@@ -51,6 +53,7 @@ enum LayoutMode: String, CaseIterable, Identifiable {
         case .library: return "square.grid.3x3.fill"
         case .hero: return "play.rectangle.fill"
         case .split: return "list.bullet.rectangle.fill"
+        case .showcase: return "rectangle.split.2x1.fill"
         }
     }
 }
@@ -145,7 +148,7 @@ struct TrailerButton: View {
     var keepsSpace: Bool = false
 
     var body: some View {
-        let hasTrailer = game.videoURL != nil
+        let hasTrailer = game.hasTrailer
         if hasTrailer || keepsSpace {
             Button {
                 action(game)

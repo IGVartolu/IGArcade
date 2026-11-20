@@ -141,7 +141,7 @@ struct HomeView: View {
     /// The hero layout has its own shelves, and the library has its own sidebar on wide screens.
     private var showsTabPicker: Bool {
         switch layout {
-        case .carousel, .split: return true
+        case .carousel, .split, .showcase: return true
         case .library: return sizeClass == .compact
         case .hero: return false
         }
@@ -151,7 +151,7 @@ struct HomeView: View {
         ZStack {
             ArcadeBackground(game: layout == .library ? nil : focusedGame,
                              style: BackgroundStyle(rawValue: backgroundRaw) ?? .screenshot,
-                             previews: previewsAllowed && layout != .library && !bannerMode && detailGame == nil,
+                             previews: previewsAllowed && layout != .library && layout != .showcase && !bannerMode && detailGame == nil,
                              effects: themeEffects,
                              intensity: intensity,
                              previewToken: previewToken,
@@ -240,11 +240,34 @@ struct HomeView: View {
             guard let stored = try? context.fetch(FetchDescriptor<Game>()) else { return }
             let videos = Set(stored.map(\.localVideoName).filter { !$0.isEmpty })
             let shots = Set(stored.flatMap(\.screenshotURLs))
+            let themes = Set(stored.map(\.localThemeName).filter { !$0.isEmpty })
+            // An empty library (still loading, or a failed read) never deletes anything.
+            guard !stored.isEmpty else { return }
             await Task.detached(priority: .background) {
                 MediaStore.removeOrphans(videoNames: videos, screenshotRefs: shots)
+                MediaStore.removeOrphanThemes(keeping: themes)
             }.value
         }
-        .onChange(of: focusedGame?.uuid) { AmbientAudio.shared.click() }
+        .onChange(of: focusedGame?.uuid) {
+            AmbientAudio.shared.click()
+            updateThemeSong()
+        }
+        .onChange(of: detailGame == nil) { updateThemeSong() }
+        .onChange(of: layoutRaw) { updateThemeSong() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { ThemePlayer.shared.stop() } else { updateThemeSong() }
+        }
+    }
+
+    /// Plays the selected game's theme song, unless its trailer is about to play (they never play together).
+    private func updateThemeSong() {
+        guard let game = focusedGame, scenePhase == .active, trailerGame == nil else {
+            ThemePlayer.shared.stop()
+            return
+        }
+        let trailerPlays = previewsAllowed && layout != .library
+            && (game.videoURL != nil || (layout == .showcase && game.youTubeID != nil))
+        ThemePlayer.shared.select(game, trailerWillPlay: trailerPlays)
     }
 
     // MARK: - Content
@@ -338,6 +361,14 @@ struct HomeView: View {
                 } else {
                     SplitListView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions,
                                   canReorder: tab == .all)
+                }
+            case .showcase:
+                if tabGames.isEmpty {
+                    EmptyStateView(tab: tab) { sheet = .add }
+                } else {
+                    ShowcaseView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions,
+                                 canReorder: tab == .all, previews: previewsAllowed && detailGame == nil && trailerGame == nil,
+                                 previewToken: previewToken)
                 }
             }
         }
@@ -513,6 +544,7 @@ struct HomeView: View {
             return
         }
         AmbientAudio.shared.whoosh()
+        ThemePlayer.shared.stop()
         game.lastPlayed = .now
         game.playCount += 1
         try? context.save()

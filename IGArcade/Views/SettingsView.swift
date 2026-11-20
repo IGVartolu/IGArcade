@@ -86,6 +86,12 @@ struct SettingsView: View {
     @AppStorage(AppSettings.sourceAppStore) private var sourceAppStore = false
     @AppStorage(AppSettings.sourceNintendo) private var sourceNintendo = true
     @AppStorage(AppSettings.sourceXbox) private var sourceXbox = true
+    @AppStorage(AppSettings.sourcePlayStation) private var sourcePlayStation = true
+    @AppStorage(AppSettings.sourceArchive) private var sourceArchive = true
+    @AppStorage(AppSettings.sourceYouTube) private var sourceYouTube = true
+    @AppStorage(AppSettings.themeSongs) private var themeSongs = false
+    @AppStorage(AppSettings.themeVolume) private var themeVolume = 0.6
+    @AppStorage(AppSettings.themeSearch) private var themeSearch = true
     @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
     @AppStorage(AppSettings.statusBar) private var statusBar = true
     @AppStorage(AppSettings.continueRow) private var continueRow = false
@@ -349,6 +355,20 @@ struct SettingsView: View {
                 }
             }
 
+            Section {
+                detailToggle("Play theme songs", detail: "The selected game's theme song plays on the home screen, on a loop. Never at the same time as a trailer: games whose trailer plays stay quiet.",
+                             isOn: $themeSongs)
+                if themeSongs {
+                    volumeSlider("Theme song volume", value: $themeVolume, range: 0.1...1, preview: nil)
+                    detailToggle("Find theme songs online", detail: "Looks for the game's soundtrack on Apple Music and Deezer and plays their free 30-second preview. Off only plays songs you added in a game's Music page.",
+                                 isOn: $themeSearch)
+                }
+            } header: {
+                Text("Theme songs")
+            } footer: {
+                Text("Add your own MP3 or a link to an audio file in a game's Edit → Music page; your own song is always used first.")
+            }
+
             Section("Background sound") {
                 detailToggle("Background sound", detail: "A calm sound under the home screen.", isOn: $ambientSounds)
                 soundPicker("Sound", selection: $toneRaw,
@@ -541,6 +561,19 @@ struct SettingsView: View {
                              isOn: $sourceRetro)
                 detailToggle("App Store", detail: "Screenshots and preview video for games linked to an App Store app ID.",
                              isOn: $sourceAppStore)
+            }
+
+            Section {
+                detailToggle("PlayStation Store", detail: "Official trailers for PlayStation games, found through the game's store page listed on Wikidata.",
+                             isOn: $sourcePlayStation)
+                detailToggle("Internet Archive", detail: "Older trailers (E3, TV spots) for games without a store trailer. Quality varies.",
+                             isOn: $sourceArchive)
+                detailToggle("YouTube", detail: "Official trailers listed on Wikidata, used last. They play in YouTube's own player, which may show ads, and don't play as a moving background.",
+                             isOn: $sourceYouTube)
+            } header: {
+                Text("More trailer sources")
+            } footer: {
+                Text("Steam, Xbox and the App Store above also give trailers. Steam is now matched by the game's exact store ID, so remakes like Halo: Combat Evolved Anniversary are found. Pick another trailer in a game's Edit → Trailer page.")
             }
         }
     }
@@ -929,6 +962,14 @@ private struct LayoutThumbnail: View {
             HStack(spacing: 6) {
                 VStack(spacing: 3) { block(34, 8, highlighted: selected); block(34, 8); block(34, 8); block(34, 8) }
                 block(30, 44)
+            }
+        case .showcase:
+            HStack(spacing: 6) {
+                VStack(spacing: 4) {
+                    HStack(spacing: 4) { block(12, 16, highlighted: selected); block(12, 16); block(12, 16) }
+                    HStack(spacing: 4) { block(12, 16); block(12, 16); block(12, 16) }
+                }
+                VStack(spacing: 3) { block(32, 18, highlighted: selected); block(32, 6); block(32, 6); block(32, 6) }
             }
         }
     }

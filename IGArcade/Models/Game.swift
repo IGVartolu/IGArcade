@@ -43,12 +43,22 @@ final class Game {
     /// Wikidata ID the game info came from (e.g. Q137802 for Halo 3).
     var wikidataID: String = ""
 
-    /// App Store preview video (streamed).
+    /// Online trailer: a video link (App Store, Steam, Xbox, PlayStation, Internet Archive)
+    /// or "youtube:<video ID>" for a YouTube trailer.
     var previewVideoURL: String = ""
+    /// Theme song found online (a 30-second Apple Music or Deezer preview, or a link you pasted).
+    /// "-" means a search found nothing, so it isn't searched again on every visit.
+    var themeURL: String = ""
+    /// Where the theme song came from ("Apple Music", "Deezer", "Link") and its title, for the editor.
+    var themeTitle: String = ""
+    /// File name of your own theme song (MP3/M4A), stored in the app's Themes folder.
+    var localThemeName: String = ""
     /// File name of a video the user added, stored in the app's Videos folder.
     var localVideoName: String = ""
     /// Last automatic media lookup, so it isn't repeated on every visit.
     var mediaCheckedAt: Date?
+    /// Version of the trailer sources last tried (2 = Steam by exact ID, PlayStation, Internet Archive, YouTube).
+    var trailerSourcesVersion: Int = 0
 
     init(name: String,
          shortcutName: String = "",
@@ -80,11 +90,29 @@ final class Game {
         MediaStore.image(data: backdropData, key: "\(uuid.uuidString)-backdrop", maxPixel: 2560)
     }
 
-    /// Own video first, then the App Store preview.
+    /// Own video first, then the online trailer. nil for YouTube trailers (they play in a web player).
     var videoURL: URL? {
         if let local = MediaStore.videoFileURL(named: localVideoName) { return local }
         let remote = previewVideoURL.trimmed
-        return remote.isEmpty ? nil : URL(string: remote)
+        guard !remote.isEmpty, !remote.hasPrefix("youtube:") else { return nil }
+        return URL(string: remote)
+    }
+
+    /// YouTube trailer ID, when the trailer is a YouTube video and there's no own video.
+    var youTubeID: String? {
+        guard MediaStore.videoFileURL(named: localVideoName) == nil, previewVideoURL.hasPrefix("youtube:") else { return nil }
+        let id = String(previewVideoURL.dropFirst(8))
+        return id.isEmpty ? nil : id
+    }
+
+    var hasTrailer: Bool { videoURL != nil || youTubeID != nil }
+
+    /// Your own theme song first, then the one found online.
+    var themeSongURL: URL? {
+        if let local = MediaStore.themeFileURL(named: localThemeName) { return local }
+        let remote = themeURL.trimmed
+        guard !remote.isEmpty, remote != "-" else { return nil }
+        return URL(string: remote)
     }
 
     /// Copies App Store details. With `overwrite` false (automatic lookups), only empty fields

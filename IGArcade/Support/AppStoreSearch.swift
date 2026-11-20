@@ -106,8 +106,14 @@ enum AppStoreSearch {
 @MainActor
 enum MediaFetcher {
     /// Skips games checked in the last week unless `force` is set. Needs an app ID to avoid wrong matches.
+    /// Current trailer sources; games checked with older ones get one extra trailer search.
+    static let trailerSourcesVersion = 2
+
     static func refresh(_ game: Game, force: Bool = false) async {
-        if !force, let checked = game.mediaCheckedAt, Date().timeIntervalSince(checked) < 7 * 24 * 3600 { return }
+        if !force, let checked = game.mediaCheckedAt, Date().timeIntervalSince(checked) < 7 * 24 * 3600 {
+            await findMissingTrailer(game)
+            return
+        }
         let bundle = game.bundleID.trimmed
         let defaults = UserDefaults.standard
         func source(_ key: String, default value: Bool) -> Bool {
@@ -167,8 +173,16 @@ enum MediaFetcher {
             }
         }
 
+        // Exact store pages and trailers listed on Wikidata (Steam app, PlayStation Store, YouTube).
+        let storeIDs = await GameInfoService.storeIDs(for: game.wikidataID)
+
         // Steam: sharp cover, 4K background, screenshots, trailer and info for games also on PC.
-        if useSteam, let steam = await SteamSource.lookup(name: game.name) {
+        var steamMatch: SteamSource.Result?
+        if useSteam {
+            if let appID = storeIDs.steamAppIDs.first { steamMatch = await SteamSource.lookup(appID: appID) }
+            if steamMatch == nil { steamMatch = await SteamSource.lookup(name: game.name) }
+        }
+        if let steam = steamMatch {
             if game.releaseDate == nil { game.releaseDate = steam.releaseDate }
             if game.genre.trimmed.isEmpty, !steam.genres.isEmpty { game.genre = steam.genres.prefix(2).joined(separator: ", ") }
             if game.developer.trimmed.isEmpty, let first = steam.developers.first { game.developer = first }
@@ -234,7 +248,31 @@ enum MediaFetcher {
                 game.backdropData = ImageProcessor.coverData(from: data, maxDimension: 2560)
             }
         }
+        // Still no trailer: PlayStation Store, Internet Archive, then YouTube.
+        if !game.hasTrailer {
+            var options = TrailerFinder.Options.fromSettings(platform: game.platform)
+            options.steam = false
+            options.xbox = false
+            if let found = await TrailerFinder.find(name: game.name, platform: game.platform, wikidataID: game.wikidataID,
+                                                    firstOnly: true, options: options).first {
+                setTrailer(found.reference)
+            }
+        }
+        game.trailerSourcesVersion = trailerSourcesVersion
         if !tryAgainLater { game.mediaCheckedAt = .now }
+        try? game.modelContext?.save()
+    }
+
+    /// Games checked before the newer trailer sources existed: one trailer-only search.
+    private static func findMissingTrailer(_ game: Game) async {
+        guard game.trailerSourcesVersion < trailerSourcesVersion else { return }
+        game.trailerSourcesVersion = trailerSourcesVersion
+        if !game.hasTrailer,
+           let found = await TrailerFinder.find(name: game.name, platform: game.platform, wikidataID: game.wikidataID,
+                                                firstOnly: true).first,
+           game.previewVideoURL.isEmpty, game.localVideoName.isEmpty {
+            game.previewVideoURL = found.reference
+        }
         try? game.modelContext?.save()
     }
 

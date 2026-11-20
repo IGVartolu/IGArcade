@@ -252,6 +252,42 @@ enum MediaStore {
         try? FileManager.default.removeItem(at: url)
     }
 
+    // MARK: - Theme songs (your own audio files)
+
+    static var themesDirectory: URL {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Themes", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    static func themeFileURL(named name: String) -> URL? {
+        guard !name.isEmpty else { return nil }
+        let url = themesDirectory.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Copies an audio file into the app and returns its file name.
+    static func importTheme(from source: URL) throws -> String {
+        let ext = source.pathExtension.isEmpty ? "mp3" : source.pathExtension.lowercased()
+        let name = "\(UUID().uuidString).\(ext)"
+        try FileManager.default.copyItem(at: source, to: themesDirectory.appendingPathComponent(name))
+        return name
+    }
+
+    static func deleteTheme(named name: String) {
+        guard let url = themeFileURL(named: name) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Removes theme songs no game refers to any more.
+    static func removeOrphanThemes(keeping names: Set<String>) {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: themesDirectory.path)) ?? []
+        for file in files where !names.contains(file) {
+            try? FileManager.default.removeItem(at: themesDirectory.appendingPathComponent(file))
+        }
+    }
+
     /// Removes videos no game refers to any more.
     static func removeOrphanVideos(keeping names: Set<String>) {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: videosDirectory.path)) ?? []

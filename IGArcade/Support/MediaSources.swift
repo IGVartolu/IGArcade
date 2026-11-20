@@ -41,12 +41,17 @@ enum SteamSource {
             return wanted.isSubset(of: have) && have.subtracting(wanted).isSubset(of: allowedExtras)
         }
         guard let match, let appID = match["id"] as? Int else { return nil }
+        return await lookup(appID: appID, title: match["name"] as? String ?? name)
+    }
 
-        var result = Result(appID: appID, title: match["name"] as? String ?? name)
+    /// Details for an exact Steam app (for example the ID Wikidata lists for a game).
+    static func lookup(appID: Int, title: String = "") async -> Result? {
+        var result = Result(appID: appID, title: title)
         guard let detailsURL = URL(string: "https://store.steampowered.com/api/appdetails?appids=\(appID)&l=english"),
               let details = await getJSON(detailsURL),
               let entry = details["\(appID)"] as? [String: Any],
-              let data = entry["data"] as? [String: Any] else { return result }
+              let data = entry["data"] as? [String: Any] else { return title.isEmpty ? nil : result }
+        if result.title.isEmpty { result.title = data["name"] as? String ?? "" }
 
         if let release = data["release_date"] as? [String: Any], let text = release["date"] as? String {
             result.releaseDate = parseDate(text)

@@ -68,7 +68,19 @@ struct GameEditorView: View {
     @State private var saved = false
     @State private var showInstalledApps = false
 
-    private enum ImportTarget { case cover, backdrop, video, ipa, screenshots }
+    private enum ImportTarget { case cover, backdrop, video, ipa, screenshots, theme }
+
+    @State private var themeURL: String
+    @State private var themeTitle: String
+    @State private var localThemeName: String
+    @State private var themeCandidates: [ThemeCandidate] = []
+    @State private var isFindingThemes = false
+    @State private var themeMessage: String?
+    @State private var themeLink = ""
+    @State private var trailerCandidates: [TrailerCandidate] = []
+    @State private var isFindingTrailers = false
+    @State private var trailerMessage: String?
+    @State private var youTubeLink = ""
     @State private var showScreenshotPhotos = false
 
     @State private var ipaMessage: String?
@@ -78,6 +90,7 @@ struct GameEditorView: View {
         switch importTarget {
         case .video: return [.movie]
         case .ipa: return [UTType(filenameExtension: "ipa") ?? .data, .zip, .data]
+        case .theme: return [.audio, .mp3, .mpeg4Audio]
         default: return [.image]
         }
     }
@@ -111,6 +124,9 @@ struct GameEditorView: View {
         _showOtherLaunch = State(initialValue: !(game?.urlScheme ?? "").trimmed.isEmpty
                                  || !(game?.shortcutName ?? "").trimmed.isEmpty)
         _screenshotURLs = State(initialValue: game?.screenshotURLs ?? [])
+        _themeURL = State(initialValue: game?.themeURL ?? "")
+        _themeTitle = State(initialValue: game?.themeTitle ?? "")
+        _localThemeName = State(initialValue: game?.localThemeName ?? "")
     }
 
     private var canSave: Bool {
@@ -186,6 +202,10 @@ struct GameEditorView: View {
                     addScreenshotFiles(urls)
                     return
                 }
+                if target == .theme {
+                    storeTheme(from: url)
+                    return
+                }
                 if target == .ipa {
                     readIPA(url)
                     return
@@ -231,13 +251,14 @@ struct GameEditorView: View {
     // MARK: - Sidebar
 
     private enum EditorPage: String, CaseIterable, Identifiable {
-        case details, opens, art, trailer, folders
+        case details, opens, art, trailer, music, folders
         var id: String { rawValue }
 
         var title: String {
             switch self {
             case .art: return "Artwork"
             case .trailer: return "Trailer"
+            case .music: return "Music"
             case .details: return "Details"
             case .opens: return "How it opens"
             case .folders: return "Folders"
@@ -248,6 +269,7 @@ struct GameEditorView: View {
             switch self {
             case .art: return "photo.on.rectangle"
             case .trailer: return "play.rectangle.fill"
+            case .music: return "music.note"
             case .details: return "text.alignleft"
             case .opens: return "arrow.right.circle.fill"
             case .folders: return "folder.fill"
@@ -267,6 +289,7 @@ struct GameEditorView: View {
         switch item {
         case .art: return coverData != nil
         case .trailer: return MediaStore.videoFileURL(named: localVideoName) != nil || !previewVideoURL.isEmpty
+        case .music: return MediaStore.themeFileURL(named: localThemeName) != nil || (!themeURL.isEmpty && themeURL != "-")
         case .details: return !name.trimmed.isEmpty
         case .opens: return hasLaunchMethod
         case .folders: return !folderIDs.isEmpty
@@ -281,6 +304,9 @@ struct GameEditorView: View {
                 screenshotsSection
             case .trailer:
                 videoSection
+                findTrailerSection
+            case .music:
+                musicSection
             case .details:
                 gameSection
                 if showMoreDetails {
@@ -649,7 +675,8 @@ struct GameEditorView: View {
         [name, platform, String(isFavorite), bundleID, urlScheme, shortcutName,
          String(coverData?.count ?? -1), String(backdropData?.count ?? -1), previewVideoURL, localVideoName,
          genre, developer, publisher, appDescription, releaseDate.map { String($0.timeIntervalSince1970) } ?? "",
-         folderIDs.sorted().joined(separator: ","), screenshotURLs.joined(separator: ",")]
+         folderIDs.sorted().joined(separator: ","), screenshotURLs.joined(separator: ","),
+         themeURL, localThemeName]
     }
 
     private var isDirty: Bool {
@@ -677,6 +704,13 @@ struct GameEditorView: View {
         releaseDate = nil
         wikidataID = ""
         screenshotURLs = []
+        themeURL = ""
+        themeTitle = ""
+        localThemeName = ""
+        themeCandidates = []
+        trailerCandidates = []
+        themeMessage = nil
+        trailerMessage = nil
         searchTerm = ""
         suggestions = []
         pickedName = ""
@@ -903,7 +937,7 @@ struct GameEditorView: View {
             if let processed = ImageProcessor.coverData(from: data) { coverData = processed }
         case .backdrop:
             if let processed = ImageProcessor.coverData(from: data, maxDimension: 2560) { backdropData = processed }
-        case .video, .ipa, .screenshots:
+        case .video, .ipa, .screenshots, .theme:
             break
         }
     }
@@ -961,8 +995,11 @@ struct GameEditorView: View {
                 Label("Your own video is set", systemImage: "film.fill")
                     .foregroundStyle(Theme.accentAlt)
             } else if !previewVideoURL.isEmpty {
-                Label("App Store preview video", systemImage: "play.rectangle.fill")
+                Label("Online trailer: \(trailerSourceName(previewVideoURL))", systemImage: "play.rectangle.fill")
                     .foregroundStyle(Theme.accentAlt)
+                Button(role: .destructive) { previewVideoURL = "" } label: {
+                    Label("Remove online trailer", systemImage: "xmark.circle")
+                }
             } else {
                 Label("No video yet", systemImage: "film")
                     .foregroundStyle(.secondary)
@@ -1002,8 +1039,238 @@ struct GameEditorView: View {
         } header: {
             Text("Preview video")
         } footer: {
-            Text("Plays on a loop when the game is selected, with sound if Preview sound is on in Settings. Your own video plays offline and is used before the App Store preview.")
+            Text("Plays when the game is selected, with sound if Trailer sound is on in Settings. Your own video plays offline and is always used before an online trailer.")
         }
+    }
+
+    private func trailerSourceName(_ link: String) -> String {
+        if link.hasPrefix("youtube:") { return "YouTube" }
+        if link.contains("steamstatic") || link.contains("steampowered") { return "Steam" }
+        if link.contains("playstation.net") { return "PlayStation Store" }
+        if link.contains("archive.org") { return "Internet Archive" }
+        if link.contains("apple.com") || link.contains("mzstatic") { return "App Store" }
+        return "Xbox Store"
+    }
+
+    /// Every trailer the online sources have, to pick one yourself.
+    private var findTrailerSection: some View {
+        Section {
+            Button {
+                Task { await findTrailers() }
+            } label: {
+                HStack {
+                    Label("Find trailers online", systemImage: "sparkle.magnifyingglass")
+                    if isFindingTrailers {
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(name.trimmed.isEmpty || isFindingTrailers)
+            ForEach(trailerCandidates) { candidate in
+                Button {
+                    previewVideoURL = candidate.reference
+                    trailerMessage = "Using the \(candidate.source) trailer."
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: previewVideoURL == candidate.reference ? "checkmark.circle.fill" : (candidate.isYouTube ? "play.rectangle" : "film"))
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(candidate.source).foregroundStyle(.primary)
+                            Text(candidate.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        Text(previewVideoURL == candidate.reference ? "In use" : "Use")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tint)
+                    }
+                }
+            }
+            HStack {
+                TextField("YouTube link", text: $youTubeLink)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                Button("Use") {
+                    if let id = TrailerFinder.youTubeID(from: youTubeLink) {
+                        previewVideoURL = "youtube:\(id)"
+                        trailerMessage = "Using the YouTube video."
+                        youTubeLink = ""
+                    } else {
+                        trailerMessage = "That isn't a YouTube link. Paste a link like youtube.com/watch?v=… or youtu.be/…"
+                    }
+                }
+                .disabled(youTubeLink.trimmed.isEmpty)
+            }
+            if let trailerMessage {
+                Text(trailerMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Online trailer")
+        } footer: {
+            Text("Looks on Steam, the PlayStation Store, the Xbox Store, the Internet Archive and YouTube. YouTube trailers play in YouTube's own player, which may show ads, and not as a moving background.")
+        }
+    }
+
+    private func findTrailers() async {
+        isFindingTrailers = true
+        trailerMessage = nil
+        trailerCandidates = await TrailerFinder.find(name: name.trimmed, platform: platform, wikidataID: wikidataID)
+        if trailerCandidates.isEmpty {
+            trailerMessage = "No trailers found. Paste a YouTube link, or add your own video above."
+        }
+        isFindingTrailers = false
+    }
+
+    // MARK: - Music
+
+    private var musicSection: some View {
+        Group {
+            Section {
+                if MediaStore.themeFileURL(named: localThemeName) != nil {
+                    Label("Your own song is set", systemImage: "music.note")
+                        .foregroundStyle(Theme.accentAlt)
+                } else if !themeURL.isEmpty, themeURL != "-" {
+                    Label(themeTitle.isEmpty ? "Song from a link" : themeTitle, systemImage: "music.note")
+                        .foregroundStyle(Theme.accentAlt)
+                        .lineLimit(2)
+                } else {
+                    Label(themeURL == "-" ? "No theme song found online yet" : "No theme song yet", systemImage: "music.note")
+                        .foregroundStyle(.secondary)
+                }
+                if let url = currentThemeURL {
+                    Button {
+                        if ThemePlayer.shared.isPlaying { ThemePlayer.shared.stop() } else { ThemePlayer.shared.preview(url) }
+                    } label: {
+                        Label("Listen / stop", systemImage: "playpause.fill")
+                    }
+                }
+                Button { importTarget = .theme } label: {
+                    Label("Choose audio file (MP3, M4A)", systemImage: "folder")
+                }
+                if !localThemeName.isEmpty {
+                    Button(role: .destructive) { removeLocalTheme() } label: {
+                        Label("Remove your song", systemImage: "trash")
+                    }
+                }
+                if !themeURL.isEmpty, themeURL != "-" {
+                    Button(role: .destructive) {
+                        themeURL = ""
+                        themeTitle = ""
+                    } label: {
+                        Label("Remove online song", systemImage: "xmark.circle")
+                    }
+                }
+            } header: {
+                Text("Theme song")
+            } footer: {
+                Text("Plays when the game is selected on the home screen, if Play theme songs is on in Settings → Sound & motion. Never at the same time as a trailer. Your own song is used first and plays in full, also offline.")
+            }
+
+            Section {
+                Button {
+                    Task { await findThemes() }
+                } label: {
+                    HStack {
+                        Label("Find theme songs online", systemImage: "sparkle.magnifyingglass")
+                        if isFindingThemes {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(name.trimmed.isEmpty || isFindingThemes)
+                ForEach(themeCandidates) { candidate in
+                    themeRow(candidate)
+                }
+                HStack {
+                    TextField("Link to an audio file (.mp3, .m4a)", text: $themeLink)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    Button("Use") { useThemeLink() }
+                        .disabled(themeLink.trimmed.isEmpty)
+                }
+                if let themeMessage {
+                    Text(themeMessage).font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Find online")
+            } footer: {
+                Text("Apple Music and Deezer give free official 30-second previews from the game's soundtrack. For the full song, add your own file, or paste a direct link to an audio file.")
+            }
+        }
+    }
+
+    private func themeRow(_ candidate: ThemeCandidate) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                if let url = URL(string: candidate.url) { ThemePlayer.shared.preview(url) }
+            } label: {
+                Image(systemName: "play.circle.fill").font(.title2)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            .accessibilityLabel("Listen to \(candidate.track)")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(candidate.track).lineLimit(1)
+                Text("\(candidate.source) · \(candidate.album)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Button(themeURL == candidate.url ? "In use" : "Use") {
+                themeURL = candidate.url
+                themeTitle = "\(candidate.source): \(candidate.label)"
+            }
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private func useThemeLink() {
+        let link = themeLink.trimmed
+        if let url = URL(string: link), url.scheme?.hasPrefix("http") == true {
+            themeURL = link
+            themeTitle = "Link: \(url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent)"
+            themeLink = ""
+            themeMessage = nil
+        } else {
+            themeMessage = "Paste a full link that starts with https:// and points to an audio file."
+        }
+    }
+
+    private var currentThemeURL: URL? {
+        if let local = MediaStore.themeFileURL(named: localThemeName) { return local }
+        guard !themeURL.isEmpty, themeURL != "-" else { return nil }
+        return URL(string: themeURL)
+    }
+
+    private func findThemes() async {
+        isFindingThemes = true
+        themeMessage = nil
+        themeCandidates = await ThemeSearch.find(name: name.trimmed)
+        if themeCandidates.isEmpty {
+            themeMessage = "No soundtrack found on Apple Music or Deezer. Add your own file or paste a link."
+        }
+        isFindingThemes = false
+    }
+
+    private func storeTheme(from url: URL) {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let newName = try MediaStore.importTheme(from: url)
+            if localThemeName != (game?.localThemeName ?? "") { MediaStore.deleteTheme(named: localThemeName) }
+            localThemeName = newName
+            themeMessage = "Song added: \(url.lastPathComponent)."
+        } catch {
+            themeMessage = "Couldn't add that file. \(error.localizedDescription)"
+        }
+    }
+
+    private func removeLocalTheme() {
+        ThemePlayer.shared.stop()
+        if localThemeName != (game?.localThemeName ?? "") { MediaStore.deleteTheme(named: localThemeName) }
+        localThemeName = ""
     }
 
     private func loadVideo(_ item: PhotosPickerItem?) {
@@ -1049,6 +1316,8 @@ struct GameEditorView: View {
         }
         let kept = Set(game?.screenshotURLs ?? [])
         screenshotURLs.filter { !kept.contains($0) }.forEach(MediaStore.deleteScreenshot)
+        if localThemeName != (game?.localThemeName ?? "") { MediaStore.deleteTheme(named: localThemeName) }
+        ThemePlayer.shared.stop()
     }
 
     // MARK: - Launch
@@ -1181,6 +1450,10 @@ struct GameEditorView: View {
         target.previewVideoURL = previewVideoURL
         target.localVideoName = localVideoName
         target.screenshotURLs = screenshotURLs
+        if target.localThemeName != localThemeName { MediaStore.deleteTheme(named: target.localThemeName) }
+        target.themeURL = themeURL
+        target.themeTitle = themeTitle
+        target.localThemeName = localThemeName
         target.genre = genre.trimmed
         target.developer = developer.trimmed
         target.appDescription = appDescription.trimmed
@@ -1205,6 +1478,8 @@ struct GameEditorView: View {
         MediaStore.deleteVideo(named: game.localVideoName)
         if localVideoName != game.localVideoName { MediaStore.deleteVideo(named: localVideoName) }
         Set(game.screenshotURLs + screenshotURLs).forEach(MediaStore.deleteScreenshot)
+        MediaStore.deleteTheme(named: game.localThemeName)
+        if localThemeName != game.localThemeName { MediaStore.deleteTheme(named: localThemeName) }
         context.delete(game)
         try? context.save()
         saved = true

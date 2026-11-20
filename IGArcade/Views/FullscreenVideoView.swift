@@ -21,15 +21,24 @@ struct FullscreenVideoView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            PlayerLayerView(player: preview.player, gravity: fill ? .resizeAspectFill : .resizeAspect)
-                .ignoresSafeArea()
+            if let youTube = game.youTubeID, game.videoURL == nil {
+                // YouTube's own player, with its own controls.
+                YouTubePlayerView(videoID: youTube)
+                    .padding(.top, 70)
+                    .padding(.bottom, 90)
+                youTubeBar
+            } else {
+                PlayerLayerView(player: preview.player, gravity: fill ? .resizeAspectFill : .resizeAspect)
+                    .ignoresSafeArea()
 
-            if showControls {
-                controls.transition(.opacity)
+                if showControls {
+                    controls.transition(.opacity)
+                }
             }
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            guard game.youTubeID == nil || game.videoURL != nil else { return }
             withAnimation(.easeInOut(duration: 0.25)) { showControls.toggle() }
         }
         .statusBarHidden(!showControls)
@@ -49,6 +58,38 @@ struct FullscreenVideoView: View {
             case .b: close()
             default: withAnimation { showControls = true }
             }
+        }
+    }
+
+    /// Close and Play around the YouTube player (YouTube shows its own play and pause).
+    private var youTubeBar: some View {
+        VStack {
+            HStack {
+                CloseButton(action: close)
+                Spacer()
+                Label("YouTube", systemImage: "play.rectangle")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(20)
+            Spacer()
+            HStack {
+                Text(game.name)
+                    .font(.system(size: (26) * ui, weight: .bold, design: .rounded))
+                Spacer()
+                Button {
+                    close()
+                    onPlayGame(game)
+                } label: {
+                    Label("Play game", systemImage: "gamecontroller.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(GamePalette.buttonColor(for: game))
+            }
+            .padding(20)
         }
     }
 

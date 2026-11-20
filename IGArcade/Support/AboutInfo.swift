@@ -55,6 +55,12 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.29", [
+            "New Showcase layout: cover grid with a details panel, the trailer plays in the panel",
+            "Theme songs: Apple Music and Deezer previews, your own MP3 or a link, never together with a trailer",
+            "More trailers: Steam by exact store ID, PlayStation Store, Internet Archive and YouTube",
+            "Find trailers online and paste a YouTube link in Edit → Trailer",
+        ]),
         ("1.28.1", ["Fix: deleting a file from What's using space could close the app"]),
         ("1.28", [
             "Delete files from What's using space: swipe a file or folder, or delete everything IG Arcade didn't make at once",

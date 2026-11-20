@@ -87,7 +87,7 @@ struct GameDetailView: View {
         }
         // Tabs layout: the Trailer tab plays the trailer, leaving it stops it.
         .onChange(of: detailTab) { _, tab in
-            withAnimation(.easeInOut(duration: 0.3)) { playingTrailer = tab == .trailer && game.videoURL != nil }
+            withAnimation(.easeInOut(duration: 0.3)) { playingTrailer = tab == .trailer && game.hasTrailer }
         }
         .task {
             guard autoMedia else { return }
@@ -155,7 +155,7 @@ struct GameDetailView: View {
     /// Trailer / Banner switch, plus full screen while the trailer plays.
     @ViewBuilder
     private var trailerToggle: some View {
-        if game.videoURL != nil {
+        if game.hasTrailer {
             Button {
                 withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
             } label: {
@@ -177,17 +177,23 @@ struct GameDetailView: View {
 
     /// Background image, or the trailer while it plays (once, then back to the image).
     private var stage: some View {
-        ArcadeBackground(game: game, style: .screenshot,
-                         previews: playingTrailer,
-                         effects: false,
-                         intensity: AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion),
-                         loopVideo: false)
+        ZStack {
+            ArcadeBackground(game: game, style: .screenshot,
+                             previews: playingTrailer,
+                             effects: false,
+                             intensity: AnimationIntensity.effective(intensityRaw, reduceMotion: reduceMotion),
+                             loopVideo: false)
+            if playingTrailer, let youTube = game.youTubeID, game.videoURL == nil {
+                YouTubePlayerView(videoID: youTube)
+                    .transition(.opacity)
+            }
+        }
     }
 
     /// Big round play/stop button in the middle of a trailer frame.
     @ViewBuilder
     private var stageButton: some View {
-        if game.videoURL != nil {
+        if game.hasTrailer {
             Button {
                 withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
             } label: {
@@ -335,7 +341,7 @@ struct GameDetailView: View {
 
     @ViewBuilder
     private func trailerPane(height: CGFloat) -> some View {
-        if game.videoURL != nil {
+        if game.hasTrailer {
             ZStack {
                 stage
                 stageButton
@@ -621,7 +627,13 @@ struct GameDetailView: View {
 
     private var videoSource: String {
         if MediaStore.videoFileURL(named: game.localVideoName) != nil { return "Your video" }
-        if !game.previewVideoURL.isEmpty { return "App Store preview" }
+        let link = game.previewVideoURL
+        if link.hasPrefix("youtube:") { return "YouTube" }
+        if link.contains("steamstatic") || link.contains("steampowered") { return "Steam" }
+        if link.contains("playstation.net") { return "PlayStation Store" }
+        if link.contains("archive.org") { return "Internet Archive" }
+        if link.contains("apple.com") || link.contains("mzstatic") { return "App Store" }
+        if !link.isEmpty { return "Xbox Store" }
         return "None"
     }
 
@@ -660,7 +672,7 @@ struct GameDetailView: View {
                 let index = all.firstIndex(of: detailTab) ?? 0
                 let step = input == .rightShoulder ? 1 : -1
                 detailTab = all[(index + step + all.count) % all.count]
-            } else if game.videoURL != nil {
+            } else if game.hasTrailer {
                 withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
             }
         default: break
