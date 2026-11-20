@@ -55,6 +55,7 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.28.1", ["Fix: deleting a file from What's using space could close the app"]),
         ("1.28", [
             "Delete files from What's using space: swipe a file or folder, or delete everything IG Arcade didn't make at once",
         ]),

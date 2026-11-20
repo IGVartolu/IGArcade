@@ -582,7 +582,12 @@ struct SettingsView: View {
             }
 
             Section {
-                if let spaceItems {
+                if isDeleting {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Deleting…").foregroundStyle(.secondary)
+                    }
+                } else if let spaceItems {
                     if spaceItems.isEmpty {
                         Text("Nothing bigger than 1 MB.").foregroundStyle(.secondary)
                     }
@@ -604,9 +609,10 @@ struct SettingsView: View {
                         .accessibilityElement(children: .combine)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if MediaStore.canDelete(item) {
-                                Button(role: .destructive) { pendingDelete = item } label: {
+                                Button { pendingDelete = item } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
+                                .tint(.red)
                             }
                         }
                         .contextMenu {
@@ -647,29 +653,35 @@ struct SettingsView: View {
             } footer: {
                 Text("The biggest folders and files IG Arcade keeps on this iPad, also the hidden ones the Files app doesn't show. Swipe left on a file or folder in Documents, tmp or Caches to delete it. Your games, IG Arcade's library, your videos and screenshots can't be deleted here.")
             }
-            .confirmationDialog("Delete \(pendingDelete?.name ?? "")?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                                titleVisibility: .visible, presenting: pendingDelete) { item in
-                Button("Delete \(MediaStore.formatted(item.size))", role: .destructive) {
-                    Task { await runDelete { MediaStore.delete(item) } }
-                }
-            } message: { item in
-                Text("\(item.id)\n\nThis can't be undone. Installed games and IG Arcade's library aren't affected.")
+        }
+        .alert("Delete \(pendingDelete?.name ?? "")?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+               presenting: pendingDelete) { item in
+            Button("Delete \(MediaStore.formatted(item.size))", role: .destructive) {
+                Task { await runDelete { MediaStore.delete(item) } }
             }
-            .confirmationDialog("Delete files IG Arcade didn't make?", isPresented: $confirmDeleteForeign, titleVisibility: .visible) {
-                Button("Delete \(MediaStore.formatted(foreignBytes))", role: .destructive) {
-                    Task { await runDelete { MediaStore.deleteForeignFiles() } }
-                }
-            } message: {
-                Text("Empties the Documents and temporary folders: the Switch game folders and IPA files in the list. This can't be undone. Installed games, IG Arcade's library, your videos and screenshots aren't affected.")
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text("\(item.id)\n\nThis can't be undone. Installed games and IG Arcade's library aren't affected.")
+        }
+        .alert("Delete files IG Arcade didn't make?", isPresented: $confirmDeleteForeign) {
+            Button("Delete \(MediaStore.formatted(foreignBytes))", role: .destructive) {
+                Task { await runDelete { MediaStore.deleteForeignFiles() } }
             }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Empties the Documents and temporary folders: the Switch game folders and IPA files in the list. This can't be undone. Installed games, IG Arcade's library, your videos and screenshots aren't affected.")
         }
     }
 
     private func runDelete(_ work: @escaping @Sendable () -> Void) async {
+        guard !isDeleting else { return }
+        // Let the alert close before the list changes.
+        try? await Task.sleep(for: .milliseconds(350))
         isDeleting = true
+        spaceItems = nil
         await Task.detached(priority: .userInitiated) { work() }.value
-        isDeleting = false
         await scanSpace()
+        isDeleting = false
         await measureStorage()
     }
 
@@ -678,7 +690,7 @@ struct SettingsView: View {
         let (items, foreign) = await Task.detached(priority: .userInitiated) {
             (MediaStore.spaceBreakdown(), MediaStore.foreignSize())
         }.value
-        withAnimation(.snappy) { spaceItems = items }
+        spaceItems = items
         foreignBytes = foreign
         isScanningSpace = false
     }
