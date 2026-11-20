@@ -653,9 +653,7 @@ struct SettingsView: View {
                     Task { await runDelete { MediaStore.delete(item) } }
                 }
             } message: { item in
-                Text("\(item.id)
-
-This can't be undone. Installed games and IG Arcade's library aren't affected.")
+                Text("\(item.id)\n\nThis can't be undone. Installed games and IG Arcade's library aren't affected.")
             }
             .confirmationDialog("Delete files IG Arcade didn't make?", isPresented: $confirmDeleteForeign, titleVisibility: .visible) {
                 Button("Delete \(MediaStore.formatted(foreignBytes))", role: .destructive) {
