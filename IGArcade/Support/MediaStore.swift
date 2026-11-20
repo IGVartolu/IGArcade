@@ -281,6 +281,96 @@ enum MediaStore {
         return total
     }
 
+    /// One row of "What's using space": a folder or file inside IG Arcade's own storage.
+    struct SpaceItem: Identifiable {
+        let id: String      // path from the app's home folder, e.g. "Library/Caches"
+        let name: String
+        let size: Int64
+        let depth: Int
+        let isFolder: Bool
+    }
+
+    /// Everything IG Arcade stores, as a tree of the biggest folders and files (read only, deletes nothing).
+    /// Folders are opened while they hold a large part of the space, up to 7 levels deep.
+    static func spaceBreakdown() -> [SpaceItem] {
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).standardizedFileURL
+        let homePath = home.path.hasSuffix("/") ? home.path : home.path + "/"
+        let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey]
+        var sizes: [String: Int64] = [:]
+        var folders: Set<String> = []
+        var children: [String: Set<String>] = [:]
+        let maxDepth = 7
+
+        guard let enumerator = FileManager.default.enumerator(at: home, includingPropertiesForKeys: keys,
+                                                              options: [], errorHandler: { _, _ in true }) else { return [] }
+        for case let url as URL in enumerator {
+            let full = url.standardizedFileURL.path
+            guard full.hasPrefix(homePath) else { continue }
+            let relative = String(full.dropFirst(homePath.count))
+            let parts = relative.split(separator: "/").map(String.init)
+            guard !parts.isEmpty else { continue }
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            if values?.isDirectory == true {
+                if parts.count <= maxDepth { folders.insert(relative) }
+                // Register the folder in its parent even when empty.
+                if parts.count <= maxDepth {
+                    children[parts.dropLast().joined(separator: "/"), default: []].insert(relative)
+                }
+                continue
+            }
+            let size = Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? values?.fileSize ?? 0)
+            sizes["", default: 0] += size
+            // Add the size to every folder above it (and to the file itself if it's shallow enough).
+            for level in 1...min(parts.count, maxDepth) {
+                let path = parts.prefix(level).joined(separator: "/")
+                sizes[path, default: 0] += size
+                children[parts.prefix(level - 1).joined(separator: "/"), default: []].insert(path)
+            }
+        }
+
+        let total = max(sizes[""] ?? 0, 1)
+        var rows: [SpaceItem] = []
+        func add(_ parent: String, depth: Int) {
+            let kids = (children[parent] ?? [])
+                .map { ($0, sizes[$0] ?? 0) }
+                .filter { $0.1 >= 1_000_000 }
+                .sorted { $0.1 > $1.1 }
+                .prefix(8)
+            for (path, size) in kids {
+                let isFolder = folders.contains(path)
+                rows.append(SpaceItem(id: path, name: path.split(separator: "/").last.map(String.init) ?? path,
+                                      size: size, depth: depth, isFolder: isFolder))
+                // Open folders that hold at least 5% of everything (or 200 MB).
+                if isFolder, depth + 1 < maxDepth, size * 20 >= total || size >= 200_000_000 {
+                    add(path, depth: depth + 1)
+                }
+            }
+        }
+        add("", depth: 0)
+        return rows
+    }
+
+    /// Database file plus its write-ahead log and the folder with its large attachments (artwork).
+    static func databaseSize(storeURL: URL?) -> Int64 {
+        guard let storeURL else { return 0 }
+        let folder = storeURL.deletingLastPathComponent()
+        let base = storeURL.lastPathComponent
+        let stem = storeURL.deletingPathExtension().lastPathComponent
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        var total: Int64 = 0
+        for file in files where file.hasPrefix(base) || file == ".\(stem)_SUPPORT" {
+            let url = folder.appendingPathComponent(file)
+            var isDirectory: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            if isDirectory.boolValue {
+                total += size(of: url)
+            } else {
+                total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        }
+        return total
+    }
+
     static func clearCache() {
         try? FileManager.default.removeItem(at: cacheDirectory)
         URLCache.shared.removeAllCachedResponses()

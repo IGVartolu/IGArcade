@@ -103,6 +103,8 @@ struct SettingsView: View {
     @State private var screenshotsSize: Int64 = 0
     @State private var librarySize: Int64 = 0
     @State private var totalSize: Int64 = 0
+    @State private var spaceItems: [MediaStore.SpaceItem]?
+    @State private var isScanningSpace = false
     @State private var confirmClearCache = false
     @State private var refreshProgress: (done: Int, total: Int)?
     @State private var isCheckingUpdate = false
@@ -574,7 +576,55 @@ struct SettingsView: View {
             } footer: {
                 Text("Game library is your games with their covers, backgrounds and details. Cached images are downloaded screenshots; they never take more than \(MediaStore.formatted(MediaStore.cacheLimit)), the oldest are removed first.")
             }
+
+            Section {
+                if let spaceItems {
+                    if spaceItems.isEmpty {
+                        Text("Nothing bigger than 1 MB.").foregroundStyle(.secondary)
+                    }
+                    ForEach(spaceItems) { item in
+                        HStack(spacing: 8) {
+                            Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
+                                .font(.caption)
+                                .foregroundStyle(item.isFolder ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                            Text(item.name)
+                                .font(.footnote.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            Text(MediaStore.formatted(item.size))
+                                .font(.footnote.monospacedDigit().weight(item.depth == 0 ? .semibold : .regular))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.leading, CGFloat(item.depth) * 16)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                Button {
+                    Task { await scanSpace() }
+                } label: {
+                    HStack {
+                        Label(spaceItems == nil ? "Show what's using space" : "Check again", systemImage: "magnifyingglass")
+                        if isScanningSpace {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isScanningSpace)
+            } header: {
+                Text("What's using space")
+            } footer: {
+                Text("The biggest folders and files IG Arcade keeps on this iPad, also the hidden ones the Files app doesn't show. Only looks, deletes nothing.")
+            }
         }
+    }
+
+    private func scanSpace() async {
+        isScanningSpace = true
+        let items = await Task.detached(priority: .userInitiated) { MediaStore.spaceBreakdown() }.value
+        withAnimation(.snappy) { spaceItems = items }
+        isScanningSpace = false
     }
 
     // MARK: About
@@ -703,16 +753,16 @@ struct SettingsView: View {
         let cacheURL = MediaStore.cacheDirectory
         let videosURL = MediaStore.videosDirectory
         let shotsURL = MediaStore.screenshotsDirectory
-        let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let homeURL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        let storeURL = context.container.configurations.first?.url
         let sizes = await Task.detached(priority: .utility) {
             (MediaStore.size(of: cacheURL), MediaStore.size(of: videosURL), MediaStore.size(of: shotsURL),
-             MediaStore.size(of: supportURL), MediaStore.size(of: homeURL))
+             MediaStore.databaseSize(storeURL: storeURL), MediaStore.size(of: homeURL))
         }.value
         cacheSize = sizes.0
         videosSize = sizes.1
         screenshotsSize = sizes.2
-        librarySize = max(0, sizes.3 - sizes.1 - sizes.2)
+        librarySize = sizes.3
         totalSize = sizes.4
     }
 

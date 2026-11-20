@@ -55,6 +55,10 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.27", [
+            "Storage: What's using space shows the biggest folders and files, also hidden ones",
+            "Game library size is measured at the real database",
+        ]),
         ("1.26", [
             "Much smaller image cache: screen-size copies, capped at 500 MB",
             "Gallery images are no longer saved; the big cache from older versions is removed once",
