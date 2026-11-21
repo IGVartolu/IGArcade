@@ -368,10 +368,12 @@ struct AmbientParticles: View {
             path.move(to: top)
             path.addLine(to: bottom)
             let color = palette[i % palette.count]
+            // Cover colours need a bit more strength than white to show.
+            let alpha = useCoverColors ? 0.2 + 0.35 * depth : 0.1 + 0.2 * depth
             context.stroke(path,
-                           with: .linearGradient(Gradient(colors: [color.opacity(0), color.opacity(0.1 + 0.2 * depth)]),
+                           with: .linearGradient(Gradient(colors: [color.opacity(0), color.opacity(alpha)]),
                                                  startPoint: top, endPoint: bottom),
-                           style: StrokeStyle(lineWidth: 0.6 + 0.9 * depth, lineCap: .round))
+                           style: StrokeStyle(lineWidth: (useCoverColors ? 0.8 : 0.6) + 1.0 * depth, lineCap: .round))
         }
         let ripples = Int(3 + 5 * intensity)
         for i in 0..<ripples {
@@ -383,7 +385,7 @@ struct AmbientParticles: View {
             let y = size.height * (0.8 + 0.17 * random(i * 17 + n * 3))
             let r = 4 + 16 * k
             context.stroke(Path(ellipseIn: CGRect(x: x - r, y: y - r * 0.3, width: r * 2, height: r * 0.6)),
-                           with: .color(palette[i % palette.count].opacity(0.22 * (1 - k))), lineWidth: 0.8)
+                           with: .color(palette[i % palette.count].opacity((useCoverColors ? 0.35 : 0.22) * (1 - k))), lineWidth: 0.8)
         }
     }
 

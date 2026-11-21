@@ -80,8 +80,7 @@ struct ShowcaseView: View {
             let wide = geo.size.width > 760
             let panelWidth = wide ? min(max(geo.size.width * 0.42, 380), 560 * ui) : geo.size.width - 32
             let gridWidth = wide ? geo.size.width - panelWidth - 52 : geo.size.width - 32
-            // Landscape fits five covers next to the panel.
-            let tile = (geo.size.width > geo.size.height ? 112 : 128) * ui
+            let tile = 128 * ui
             let count = max(2, Int((gridWidth + 14) / (tile + 14)))
             Group {
                 if wide {
@@ -89,6 +88,8 @@ struct ShowcaseView: View {
                         grid(list, count: count)
                         if let game = list[safe: selectedIndex] {
                             panel(game, width: panelWidth)
+                                // Same top as the MY LIBRARY header (the grid's padding).
+                                .padding(.top, 14)
                         }
                     }
                     .padding(.horizontal, 16)

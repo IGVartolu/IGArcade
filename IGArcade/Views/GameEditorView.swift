@@ -286,6 +286,8 @@ struct GameEditorView: View {
     }
 
     @State private var page: EditorPage?
+    /// The orange badge that was tapped, to explain what's needed.
+    @State private var warningInfo: EditorPage?
 
     private var currentPage: EditorPage { page ?? .details }
 
@@ -386,10 +388,9 @@ struct GameEditorView: View {
                     Image(systemName: "checkmark")
                         .font(.footnote.weight(.bold))
                         .foregroundStyle(.tint)
-                } else if item == .opens || (item == .details && name.trimmed.isEmpty) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("Needed to save")
+                } else if needsWarning(item) {
+                    // Room for the badge, which sits on top as its own button.
+                    Color.clear.frame(width: 26, height: 26)
                 }
             }
             .padding(.horizontal, 10)
@@ -400,6 +401,62 @@ struct GameEditorView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .overlay(alignment: .trailing) {
+            if !isDone(item), needsWarning(item) {
+                warningBadge(item)
+                    .padding(.trailing, 10)
+            }
+        }
+    }
+
+    private func needsWarning(_ item: EditorPage) -> Bool {
+        item == .opens || (item == .details && name.trimmed.isEmpty)
+    }
+
+    private func warningMessage(_ item: EditorPage) -> String {
+        switch item {
+        case .details:
+            return "Type the game's name. Pick a match from the list and the artwork and details fill in by themselves."
+        default:
+            return "Choose how IG Arcade starts the game: pick the installed app, or fill in a URL scheme or a Shortcut name."
+        }
+    }
+
+    /// Orange badge: tap for a short note on what's needed before you can save.
+    private func warningBadge(_ item: EditorPage) -> some View {
+        Button {
+            warningInfo = item
+        } label: {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.body)
+                .foregroundStyle(.orange)
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Needed to save")
+        .accessibilityHint(warningMessage(item))
+        .popover(isPresented: Binding(get: { warningInfo == item }, set: { if !$0 { warningInfo = nil } }),
+                 arrowEdge: .trailing) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Needed to save", systemImage: "exclamationmark.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(.orange)
+                Text(warningMessage(item))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                if currentPage != item {
+                    Button("Go to \(item.title)") {
+                        warningInfo = nil
+                        page = item
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(16)
+            .frame(width: 300)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     /// Narrow window: the pages become a row of chips above the form.

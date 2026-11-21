@@ -422,12 +422,18 @@ struct HomeView: View {
             .padding(.top, 8)
         } else {
             VStack(spacing: 12) {
-                // Landscape: one row with the tabs exactly in the middle of the screen.
+                // Landscape: one row, tabs with a fixed width right after the logo (narrower on smaller iPads).
                 // Portrait (or not enough room): the tabs get their own full-width row.
                 ViewThatFits(in: .horizontal) {
-                    TopBarLayout(spacing: 16) {
+                    TopBarLayout(spacing: 16, centered: false) {
                         logo
-                        if showsTabPicker { tabPicker(m, fill: false).layoutValue(key: TopBarRoleKey.self, value: .center) }
+                        if showsTabPicker { tabPicker(m, segment: 150 * ui).layoutValue(key: TopBarRoleKey.self, value: .center) }
+                        if statusBar { statusPill(m).layoutValue(key: TopBarRoleKey.self, value: .status) }
+                        toolbarButtons(m).layoutValue(key: TopBarRoleKey.self, value: .trailing)
+                    }
+                    TopBarLayout(spacing: 12, centered: false) {
+                        logo
+                        if showsTabPicker { tabPicker(m, segment: 112 * ui, smaller: true).layoutValue(key: TopBarRoleKey.self, value: .center) }
                         if statusBar { statusPill(m).layoutValue(key: TopBarRoleKey.self, value: .status) }
                         toolbarButtons(m).layoutValue(key: TopBarRoleKey.self, value: .trailing)
                     }
@@ -485,7 +491,7 @@ struct HomeView: View {
     }
 
     /// The main navigation: All Games, Favourites, Recent, Most Played.
-    private func tabPicker(_ m: TopBarMetrics, fill: Bool) -> some View {
+    private func tabPicker(_ m: TopBarMetrics, fill: Bool = false, segment: CGFloat? = nil, smaller: Bool = false) -> some View {
         HStack(spacing: 4) {
             ForEach(HomeTab.allCases) { item in
                 let selected = tab == item
@@ -493,11 +499,12 @@ struct HomeView: View {
                     withAnimation(.snappy) { tab = item }
                 } label: {
                     Text(item.title)
-                        .font(.system(size: m.tabFont, weight: selected ? .bold : .semibold))
+                        .font(.system(size: smaller ? m.tabFont - 2 : m.tabFont, weight: selected ? .bold : .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .foregroundStyle(selected ? Color.white : Color.white.opacity(0.75))
-                        .padding(.horizontal, fill ? 8 : 18)
+                        .padding(.horizontal, segment != nil ? 4 : (fill ? 8 : 18))
+                        .frame(width: segment)
                         .frame(maxWidth: fill ? .infinity : nil)
                         .frame(height: m.tabHeight - 8)
                         .background {
