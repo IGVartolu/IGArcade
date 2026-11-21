@@ -221,13 +221,24 @@ struct GlassIconButton: View {
     @Environment(\.uiScale) private var ui
     let symbol: String
     let label: String
+    /// Whole button size (glass included); nil keeps the standard 44 pt.
+    var size: CGFloat? = nil
+    var iconSize: CGFloat? = nil
+    /// White icon instead of the accent colour.
+    var white: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: (17) * ui, weight: .semibold))
-                .frame(width: 30 * ui, height: 30 * ui)
+            let side = size.map { $0 - 14 } ?? 30 * ui
+            let icon = Image(systemName: symbol)
+                .font(.system(size: iconSize ?? 17 * ui, weight: .semibold))
+                .frame(width: side, height: side)
+            if white {
+                icon.foregroundStyle(.white)
+            } else {
+                icon
+            }
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
@@ -241,6 +252,8 @@ struct CoverTile: View {
     let game: Game
     let isSelected: Bool
     var cornerRadius: CGFloat = 22
+    /// Platform badge as just the icon, for small covers.
+    var badgeIconOnly: Bool = false
 
     @AppStorage(AppSettings.platformBadges) private var showPlatformBadge = true
     @Environment(\.artworkTint) private var artworkTint
@@ -249,8 +262,8 @@ struct CoverTile: View {
         tile
             .overlay(alignment: .topLeading) {
                 if showPlatformBadge {
-                    PlatformBadge(platform: game.platform)
-                        .padding(8)
+                    PlatformBadge(platform: game.platform, iconOnly: badgeIconOnly)
+                        .padding(badgeIconOnly ? 6 : 8)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -293,12 +306,12 @@ struct CoverTile: View {
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(
-                    isSelected ? AnyShapeStyle(TintShapeStyle.tint) : AnyShapeStyle(Color.white.opacity(0.12)),
+                    isSelected ? AnyShapeStyle(TintShapeStyle.tint) : AnyShapeStyle(Color.white.opacity(0.16)),
                     lineWidth: isSelected ? 4 : 1
                 )
             }
-            .shadow(color: isSelected ? artworkTint.opacity(0.8) : .black.opacity(0.45),
-                    radius: isSelected ? 22 : 10,
+            .shadow(color: isSelected ? artworkTint.opacity(0.8) : .black.opacity(0.5),
+                    radius: isSelected ? 22 : 12,
                     y: isSelected ? 0 : 6)
             .contentShape(shape)
     }

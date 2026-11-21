@@ -55,6 +55,9 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.32", ["Showcase: the Trailer button plays the trailer in the panel, with a full-screen button",
+                  "Top bar: bigger tabs centred on screen, smaller clock with the time first, bigger white buttons",
+                  "Covers: clearer edges, small platform icons and five columns in Showcase landscape"]),
         ("1.31", ["Showcase: selection in the accent colour, three equal buttons, play stats under the title, sort menu",
                   "Showcase: the panel keeps its size with wide pictures; tap the description for the game page",
                   "Theme songs: start and end stay inside 30-second Apple Music and Deezer previews"]),

@@ -107,6 +107,8 @@ extension EnvironmentValues {
 struct PlatformBadge: View {
     let platform: String
     var large: Bool = false
+    /// Only the platform's icon (small covers), so less of the artwork is hidden.
+    var iconOnly: Bool = false
 
     @Environment(\.platformLogos) private var logos
 
@@ -118,7 +120,12 @@ struct PlatformBadge: View {
                     Image(uiImage: logo)
                         .resizable()
                         .scaledToFit()
-                        .frame(height: large ? 22 : 14)
+                        .frame(height: large ? 22 : (iconOnly ? 11 : 14))
+                } else if iconOnly {
+                    let style = Platforms.style(for: name)
+                    Image(systemName: style.symbol)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(style.light)
                 } else {
                     let style = Platforms.style(for: name)
                     HStack(spacing: large ? 6 : 4) {
@@ -131,8 +138,8 @@ struct PlatformBadge: View {
                     .font(large ? .subheadline.weight(.bold) : .caption2.weight(.heavy))
                 }
             }
-            .padding(.horizontal, large ? 10 : 6)
-            .padding(.vertical, large ? 5 : 3)
+            .padding(.horizontal, large ? 10 : (iconOnly ? 5 : 6))
+            .padding(.vertical, large ? 5 : (iconOnly ? 4 : 3))
             .background(.black.opacity(0.55), in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
             .accessibilityLabel(name)

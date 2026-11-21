@@ -12,23 +12,28 @@ struct StatusCluster: View {
         let charging: Bool
     }
 
+    /// Same height as the icon buttons next to it.
+    var height: CGFloat = 44
+    var fontSize: CGFloat = 15
+
     var body: some View {
         TimelineView(.everyMinute) { context in
-            HStack(spacing: 14) {
-                ForEach(Self.controllerBatteries()) { battery in
-                    BatteryLabel(battery: battery)
-                }
-                if let ipad = Self.deviceBattery() {
-                    BatteryLabel(battery: ipad)
-                }
+            HStack(spacing: 12) {
                 Text(context.date, format: .dateTime.hour().minute())
-                    .font(.headline.weight(.semibold))
+                    .font(.system(size: fontSize + 1, weight: .semibold))
                     .monospacedDigit()
                     .lineLimit(1)
+                if let ipad = Self.deviceBattery() {
+                    BatteryLabel(battery: ipad, fontSize: fontSize)
+                }
+                // Controllers only show while one is connected.
+                ForEach(Self.controllerBatteries()) { battery in
+                    BatteryLabel(battery: battery, fontSize: fontSize)
+                }
             }
             .fixedSize()
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .frame(height: height)
             .glassEffect(.regular, in: .capsule)
         }
         .accessibilityElement(children: .combine)
@@ -60,6 +65,7 @@ struct StatusCluster: View {
 
 private struct BatteryLabel: View {
     let battery: StatusCluster.Battery
+    var fontSize: CGFloat = 15
 
     private var symbol: String {
         guard let level = battery.level else { return "battery.100percent" }
@@ -78,14 +84,15 @@ private struct BatteryLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             if let icon = battery.symbol {
-                Image(systemName: icon).font(.subheadline)
+                Image(systemName: icon).font(.system(size: fontSize - 1))
             }
             if let level = battery.level {
                 Image(systemName: symbol)
+                    .font(.system(size: fontSize))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(isLow ? Color.red : Color.primary)
                 Text("\(Int((level * 100).rounded()))%")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: fontSize - 1, weight: .semibold))
                     .monospacedDigit()
                     .lineLimit(1)
             }

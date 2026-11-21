@@ -58,12 +58,17 @@ struct ShowcaseView: View {
     /// Play the selected game's trailer in the panel.
     var previews: Bool = false
     var previewToken: Int = 0
+    /// false while the game page or a full-screen trailer is open.
+    var playerAllowed: Bool = true
 
     @EnvironmentObject private var controller: ControllerManager
     @AppStorage(AppSettings.previewSound) private var previewSound = false
     @AppStorage(AppSettings.showcaseSort) private var sortRaw = ShowcaseSort.standard.rawValue
     @State private var selectedIndex = 0
     @State private var columns = 4
+    /// Trailer started with the Trailer button, or turned off with it (back to the picture).
+    @State private var inlineOn: PersistentIdentifier?
+    @State private var inlineOff: PersistentIdentifier?
 
     private var sort: ShowcaseSort { ShowcaseSort(rawValue: sortRaw) ?? .standard }
     /// The games in the chosen order.
@@ -75,7 +80,8 @@ struct ShowcaseView: View {
             let wide = geo.size.width > 760
             let panelWidth = wide ? min(max(geo.size.width * 0.42, 380), 560 * ui) : geo.size.width - 32
             let gridWidth = wide ? geo.size.width - panelWidth - 52 : geo.size.width - 32
-            let tile = 128 * ui
+            // Landscape fits five covers next to the panel.
+            let tile = (geo.size.width > geo.size.height ? 112 : 128) * ui
             let count = max(2, Int((gridWidth + 14) / (tile + 14)))
             Group {
                 if wide {
@@ -101,7 +107,11 @@ struct ShowcaseView: View {
             .task(id: count) { columns = count }
         }
         .onAppear { reselect() }
-        .onChange(of: selectedIndex) { focused = shown[safe: selectedIndex] }
+        .onChange(of: selectedIndex) {
+            focused = shown[safe: selectedIndex]
+            resetInlineTrailer()
+        }
+        .onDisappear { resetInlineTrailer() }
         .onChange(of: list.map(\.persistentModelID)) { reselect() }
         .onReceive(controller.events) { handle($0) }
     }
@@ -175,7 +185,7 @@ struct ShowcaseView: View {
     /// Same selection as the Carousel: accent border, a soft glow in the artwork's colour and a little bigger.
     private func tile(_ game: Game, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            CoverTile(game: game, isSelected: selected, cornerRadius: 16)
+            CoverTile(game: game, isSelected: selected, cornerRadius: 16, badgeIconOnly: true)
                 .aspectRatio(3 / 4, contentMode: .fit)
                 .scaleEffect(selected ? 1.05 : 1)
                 .zIndex(selected ? 1 : 0)
@@ -234,15 +244,24 @@ struct ShowcaseView: View {
                 }
             }
             .overlay {
-                if previews {
+                if trailerPlaying(game) {
+                    let started = inlineOn == game.persistentModelID
                     if game.videoURL != nil {
-                        VideoPreviewLayer(game: game, delay: 0.6, token: previewToken, showsGradient: false)
+                        VideoPreviewLayer(game: game, delay: started ? 0 : 0.6, token: previewToken, showsGradient: false)
                     } else if let youTube = game.youTubeID {
-                        YouTubePlayerView(videoID: youTube, muted: !previewSound)
+                        YouTubePlayerView(videoID: youTube, muted: !(previewSound || started))
                     }
                 }
             }
             .clipped()
+            .overlay(alignment: .topTrailing) {
+                if trailerPlaying(game) {
+                    GlassIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen", white: true) {
+                        actions.trailer(game)
+                    }
+                    .padding(10)
+                }
+            }
     }
 
     private func header(_ game: Game) -> some View {
@@ -297,8 +316,10 @@ struct ShowcaseView: View {
             .buttonStyle(.glassProminent)
             .tint(GamePalette.buttonColor(for: game))
             HStack(spacing: 10) {
-                secondaryButton("Trailer", symbol: "play.rectangle.fill", enabled: game.hasTrailer) {
-                    actions.trailer(game)
+                let playing = trailerPlaying(game)
+                secondaryButton(playing ? "Picture" : "Trailer", symbol: playing ? "photo" : "play.rectangle.fill",
+                                enabled: game.hasTrailer) {
+                    toggleInlineTrailer(game)
                 }
                 .accessibilityHint(game.hasTrailer ? "" : "No trailer for this game")
                 secondaryButton("Favourite", symbol: game.isFavorite ? "heart.fill" : "heart",
@@ -408,11 +429,56 @@ struct ShowcaseView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .tint(GamePalette.buttonColor(for: game))
+                if game.hasTrailer {
+                    GlassIconButton(symbol: trailerPlaying(game) ? "photo" : "play.rectangle",
+                                    label: trailerPlaying(game) ? "Show picture" : "Play trailer") {
+                        toggleInlineTrailer(game)
+                    }
+                }
                 GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
             }
         }
         .padding(10)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
+    }
+
+    // MARK: - Trailer in the panel
+
+    /// The trailer plays in the panel: started with the Trailer button, or automatically
+    /// (Play trailers automatically), unless the Trailer button turned it off for this game.
+    private func trailerPlaying(_ game: Game) -> Bool {
+        guard playerAllowed, game.hasTrailer else { return false }
+        let id = game.persistentModelID
+        if inlineOff == id { return false }
+        return inlineOn == id || previews
+    }
+
+    /// Trailer button: play the trailer in the small picture, or go back to the picture.
+    private func toggleInlineTrailer(_ game: Game) {
+        let id = game.persistentModelID
+        if trailerPlaying(game) {
+            inlineOn = nil
+            inlineOff = id
+            PreviewPlayer.shared.stop()
+            PreviewPlayer.shared.setSound(previewSound)
+            // Picture again: the theme song may play.
+            ThemePlayer.shared.select(game, trailerWillPlay: false)
+        } else {
+            inlineOff = nil
+            inlineOn = id
+            ThemePlayer.shared.stop()
+            // You asked for it, so it plays with sound.
+            PreviewPlayer.shared.setSound(true)
+        }
+    }
+
+    private func resetInlineTrailer() {
+        if inlineOn != nil {
+            PreviewPlayer.shared.stop()
+            PreviewPlayer.shared.setSound(previewSound)
+        }
+        inlineOn = nil
+        inlineOff = nil
     }
 
     // MARK: - Controller

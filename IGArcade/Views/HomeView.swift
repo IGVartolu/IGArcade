@@ -39,6 +39,8 @@ struct HomeView: View {
     @AppStorage(AppSettings.autoPreviews) private var autoPreviews = false
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
     @AppStorage(AppSettings.effectStyle) private var effectStyleRaw = EffectStyle.particles.rawValue
+    @State private var isLandscape = true
+    @Namespace private var tabNamespace
     @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
     @AppStorage(AppSettings.tapOpensDetails) private var tapOpensDetails = true
@@ -160,6 +162,7 @@ struct HomeView: View {
                              effectColors: themeEffectColors,
                              effectsPaused: lowPower || trailerGame != nil || detailGame != nil)
                 .animation(.easeInOut(duration: 0.6), value: filter)
+                .onGeometryChange(for: Bool.self, of: { $0.size.width > $0.size.height }) { isLandscape = $0 }
 
             VStack(spacing: 0) {
                 topBar
@@ -368,7 +371,7 @@ struct HomeView: View {
                 } else {
                     ShowcaseView(games: tabGames, focused: $focusedGame, isActive: active, actions: actions,
                                  canReorder: tab == .all, previews: previewsAllowed && detailGame == nil && trailerGame == nil,
-                                 previewToken: previewToken)
+                                 previewToken: previewToken, playerAllowed: detailGame == nil && trailerGame == nil)
                 }
             }
         }
@@ -399,53 +402,42 @@ struct HomeView: View {
 
     // MARK: - Top bar
 
+    /// Sizes for the top bar: tabs are the biggest, then the filter chips, then the clock.
+    private var metrics: TopBarMetrics { TopBarMetrics(landscape: isLandscape, scale: ui) }
+
     @ViewBuilder
     private var topBar: some View {
+        let m = metrics
         if sizeClass == .compact {
             VStack(spacing: 12) {
-                HStack {
+                TopBarLayout(spacing: 8) {
                     logo
-                    Spacer(minLength: 8)
-                    if statusBar {
-                        statusPill
-                        Spacer(minLength: 8)
-                    }
-                    toolbarButtons
+                    if statusBar { statusPill(m).layoutValue(key: TopBarRoleKey.self, value: .status) }
+                    toolbarButtons(m).layoutValue(key: TopBarRoleKey.self, value: .trailing)
                 }
                 if showSearch { searchField }
-                if showsTabPicker { tabPicker }
+                if showsTabPicker { tabPicker(m, fill: true) }
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
         } else {
             VStack(spacing: 12) {
-                // Landscape: everything on one row. Portrait: the tabs move to their own full-width row.
+                // Landscape: one row with the tabs exactly in the middle of the screen.
+                // Portrait (or not enough room): the tabs get their own full-width row.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) {
+                    TopBarLayout(spacing: 16) {
                         logo
-                        Spacer(minLength: 16)
-                        if showsTabPicker {
-                            tabPicker
-                                .fixedSize()
-                            Spacer(minLength: 16)
-                        }
-                        if statusBar {
-                            statusPill
-                            Spacer(minLength: 16)
-                        }
-                        toolbarButtons
+                        if showsTabPicker { tabPicker(m, fill: false).layoutValue(key: TopBarRoleKey.self, value: .center) }
+                        if statusBar { statusPill(m).layoutValue(key: TopBarRoleKey.self, value: .status) }
+                        toolbarButtons(m).layoutValue(key: TopBarRoleKey.self, value: .trailing)
                     }
                     VStack(spacing: 12) {
-                        HStack {
+                        TopBarLayout(spacing: 8) {
                             logo
-                            Spacer(minLength: 8)
-                            if statusBar {
-                                statusPill
-                                Spacer(minLength: 8)
-                            }
-                            toolbarButtons
+                            if statusBar { statusPill(m).layoutValue(key: TopBarRoleKey.self, value: .status) }
+                            toolbarButtons(m).layoutValue(key: TopBarRoleKey.self, value: .trailing)
                         }
-                        if showsTabPicker { tabPicker }
+                        if showsTabPicker { tabPicker(m, fill: true) }
                     }
                 }
                 if showSearch { searchField }
@@ -492,33 +484,57 @@ struct HomeView: View {
         }
     }
 
-    private var tabPicker: some View {
-        Picker("Section", selection: $tab) {
-            ForEach(HomeTab.allCases) { tab in
-                Text(tab.title).tag(tab)
+    /// The main navigation: All Games, Favourites, Recent, Most Played.
+    private func tabPicker(_ m: TopBarMetrics, fill: Bool) -> some View {
+        HStack(spacing: 4) {
+            ForEach(HomeTab.allCases) { item in
+                let selected = tab == item
+                Button {
+                    withAnimation(.snappy) { tab = item }
+                } label: {
+                    Text(item.title)
+                        .font(.system(size: m.tabFont, weight: selected ? .bold : .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(selected ? Color.white : Color.white.opacity(0.75))
+                        .padding(.horizontal, fill ? 8 : 18)
+                        .frame(maxWidth: fill ? .infinity : nil)
+                        .frame(height: m.tabHeight - 8)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(Color.white.opacity(0.22))
+                                    .matchedGeometryEffect(id: "tab", in: tabNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .pickerStyle(.segmented)
+        .padding(4)
+        .glassEffect(.regular, in: .capsule)
     }
 
-    /// Clock and batteries, centred in the free space between the title (or tabs) and the buttons.
-    private var statusPill: some View {
-        StatusCluster()
+    /// Clock and batteries: the same height as the icon buttons, time first.
+    private func statusPill(_ m: TopBarMetrics) -> some View {
+        StatusCluster(height: m.button, fontSize: m.statusFont)
             .fixedSize()
-            .layoutPriority(3)
             .id(controller.isConnected)
     }
 
-    private var toolbarButtons: some View {
+    private func toolbarButtons(_ m: TopBarMetrics) -> some View {
         HStack(spacing: 10) {
-            GlassIconButton(symbol: showSearch ? "xmark" : "magnifyingglass", label: showSearch ? "Close search" : "Search games") {
+            GlassIconButton(symbol: showSearch ? "xmark" : "magnifyingglass", label: showSearch ? "Close search" : "Search games",
+                            size: m.button, iconSize: m.buttonIcon, white: true) {
                 withAnimation(.snappy) {
                     showSearch.toggle()
                     if showSearch { searchFocused = true } else { searchText = "" }
                 }
             }
 
-            GlassIconButton(symbol: "chart.bar.fill", label: "Stats") { showStats = true }
+            GlassIconButton(symbol: "chart.bar.fill", label: "Stats", size: m.button, iconSize: m.buttonIcon, white: true) { showStats = true }
                 .sheet(isPresented: $showStats) {
                     NavigationStack {
                         StatsView()
@@ -531,20 +547,22 @@ struct HomeView: View {
                     }
                     .environment(\.platformLogos, logoImages)
                 }
+            // The main action, so it's the only filled button.
             Menu {
                 Button("New game", systemImage: "gamecontroller.fill") { sheet = .add }
                 Button("New folder", systemImage: "folder.badge.plus") { sheet = .folder(nil, nil) }
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: (17) * ui, weight: .semibold))
-                    .frame(width: 30 * ui, height: 30 * ui)
+                    .font(.system(size: m.buttonIcon, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: m.button - 14, height: m.button - 14)
             }
             .menuStyle(.button)
-            .buttonStyle(.glass)
+            .buttonStyle(.glassProminent)
             .buttonBorderShape(.circle)
             .accessibilityLabel("Add")
             .help("New game or folder")
-            GlassIconButton(symbol: "gearshape.fill", label: "Settings") { showSettings = true }
+            GlassIconButton(symbol: "gearshape.fill", label: "Settings", size: m.button, iconSize: m.buttonIcon, white: true) { showSettings = true }
         }
     }
 
