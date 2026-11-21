@@ -178,7 +178,9 @@ struct HomeView: View {
                     .id(layout)
                     .transition(.opacity)
                     .fullScreenCover(item: $trailerGame, onDismiss: { previewToken += 1 }) { game in
-                        FullscreenVideoView(game: game, onPlayGame: launch)
+                        // From the Showcase panel: back to the small player without starting over.
+                        FullscreenVideoView(game: game, onPlayGame: launch,
+                                            keepPlayingOnClose: layout == .showcase, canShrink: layout == .showcase)
                             .environmentObject(controller)
                     }
 

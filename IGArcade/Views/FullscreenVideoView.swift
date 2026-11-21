@@ -9,6 +9,8 @@ struct FullscreenVideoView: View {
     let onPlayGame: (Game) -> Void
     /// Keep the video running after closing (the detail screen's banner keeps showing it).
     var keepPlayingOnClose: Bool = false
+    /// Opened from a small player (Showcase): a button goes back to it, and the video keeps playing.
+    var canShrink: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var controller: ControllerManager
@@ -70,6 +72,11 @@ struct FullscreenVideoView: View {
                 Label("YouTube", systemImage: "play.rectangle")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
+                if canShrink {
+                    GlassIconButton(symbol: "arrow.down.right.and.arrow.up.left", label: "Back to the small player") {
+                        close()
+                    }
+                }
             }
             .padding(20)
             Spacer()
@@ -98,9 +105,14 @@ struct FullscreenVideoView: View {
             HStack {
                 CloseButton(action: close)
                 Spacer()
-                GlassIconButton(symbol: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                GlassIconButton(symbol: fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical",
                                 label: fill ? "Fit video" : "Fill screen") {
                     withAnimation(.easeInOut(duration: 0.3)) { fill.toggle() }
+                }
+                if canShrink {
+                    GlassIconButton(symbol: "arrow.down.right.and.arrow.up.left", label: "Back to the small player") {
+                        close()
+                    }
                 }
             }
             .padding(20)

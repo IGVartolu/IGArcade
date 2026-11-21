@@ -55,6 +55,7 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.33.1", ["Showcase: leaving full screen goes back to the small player and keeps playing"]),
         ("1.33", ["Landscape: tabs back on the logo row with a fixed width",
                   "Showcase: four columns again, the panel lines up with My Library",
                   "Soft rain in cover colours; tap the orange badge in Add Game to see what's needed"]),
