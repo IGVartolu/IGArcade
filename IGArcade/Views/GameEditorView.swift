@@ -1224,8 +1224,15 @@ struct GameEditorView: View {
 
     /// Which part of the song plays, and how loud, for this game.
     private var themePartSection: some View {
-        let length = max(themeDuration ?? 30, themeStart + 2, themeEnd)
+        // Online songs are 30-second previews, so the sliders only cover those 30 seconds.
+        let length = themeDuration ?? max(30, themeStart, themeEnd)
         return Section {
+            if isPreviewSong {
+                Label("Apple Music and Deezer only give a 30-second preview, often from the middle of the song, so you choose a part inside those 30 seconds. For any part of the full song, add it as your own MP3 above.",
+                      systemImage: "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text("Start")
@@ -1301,11 +1308,20 @@ struct GameEditorView: View {
         ThemePlayer.shared.preview(url, part: themePart, from: from)
     }
 
+    /// The song is an online 30-second preview (not your own file).
+    private var isPreviewSong: Bool {
+        MediaStore.themeFileURL(named: localThemeName) == nil && (themeDuration ?? 30) <= 31
+    }
+
     private func loadThemeDuration() async {
         themeDuration = nil
         guard let url = currentThemeURL else { return }
         if let time = try? await AVURLAsset(url: url).load(.duration), time.seconds.isFinite, time.seconds > 0 {
-            themeDuration = time.seconds
+            let duration = time.seconds
+            themeDuration = duration
+            // A start or end past the song's end (for example 0:55 in a 30-second preview) moves inside it.
+            if themeStart > max(0, duration - 3) { themeStart = max(0, ((duration - 10) * 2).rounded() / 2) }
+            if themeEnd > duration - 0.5 || (themeEnd > 0 && themeEnd < themeStart + 3) { themeEnd = 0 }
         }
     }
 

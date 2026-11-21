@@ -114,7 +114,7 @@ struct LibraryView: View {
                             VStack(spacing: 8) {
                                 CoverTile(game: game, isSelected: selected, cornerRadius: 16)
                                     .aspectRatio(0.75, contentMode: .fit)
-                                    .scaleEffect(selected ? 1.04 : 1.0)
+                                    .scaleEffect(selected ? 1.05 : 1.0)
                                 Text(game.name)
                                     .font(.subheadline.weight(.semibold))
                                     .lineLimit(1)

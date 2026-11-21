@@ -252,8 +252,9 @@ final class ThemePlayer {
         guard !isStopping else { return }
         var position = firstStart ?? part.start
         firstStart = nil
+        // A start past the end of the song (a 30-second preview) plays its last 10 seconds instead.
         if let duration = player.currentItem?.duration.seconds, duration.isFinite, position >= duration - 1 {
-            position = 0
+            position = max(0, duration - 10)
         }
         player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         player.play()
@@ -278,7 +279,11 @@ final class ThemePlayer {
     private func restartLoop() {
         loopFading = false
         player.volume = 0
-        player.seek(to: CMTime(seconds: part.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        var position = part.start
+        if let duration = player.currentItem?.duration.seconds, duration.isFinite, position >= duration - 1 {
+            position = max(0, duration - 10)
+        }
+        player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         player.play()
         fade(to: targetVolume, duration: 1.0)
     }

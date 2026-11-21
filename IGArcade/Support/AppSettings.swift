@@ -46,13 +46,15 @@ enum AppSettings {
     static let themeVolume = "themeVolume"
     /// Look for theme songs on Apple Music and Deezer (30-second previews).
     static let themeSearch = "themeSearch"
+    /// How the Showcase grid is sorted.
+    static let showcaseSort = "showcaseSort"
 
     static let backupKeys = [
         layoutMode, backgroundStyle, showControllerHints, directLaunch, autoPreviews, ambientEffects,
         ambientSounds, animationIntensity, autoMedia, gameOfTheDay, tapOpensDetails, bootAnimation, previewSound,
         videoPosition, platformBadges, navigationSounds, startupSound, detailLayout, navSoundStyle, launchSoundStyle, startupSoundStyle,
         ambientToneStyle, effectStyle, previewVolume, sourceWikipedia, sourceSteam, sourceRetro, sourceAppStore, sourceNintendo, sourceXbox, effectCoverColors, statusBar, continueRow, trailerIgnoresSilent, uiVolume,
-        sourcePlayStation, sourceArchive, sourceYouTube, themeSongs, themeVolume, themeSearch,
+        sourcePlayStation, sourceArchive, sourceYouTube, themeSongs, themeVolume, themeSearch, showcaseSort,
     ]
 
     /// Low Power Mode pauses video previews and lowers animation.
