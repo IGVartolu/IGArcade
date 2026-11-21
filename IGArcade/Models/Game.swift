@@ -53,6 +53,12 @@ final class Game {
     var themeTitle: String = ""
     /// File name of your own theme song (MP3/M4A), stored in the app's Themes folder.
     var localThemeName: String = ""
+    /// Where the theme song starts, in seconds (Edit → Music).
+    var themeStart: Double = 0
+    /// Where it loops back, in seconds; 0 means the end of the song.
+    var themeEnd: Double = 0
+    /// This game's theme volume, on top of the volume in Settings (1 = 100%).
+    var themeGain: Double = 1
     /// File name of a video the user added, stored in the app's Videos folder.
     var localVideoName: String = ""
     /// Last automatic media lookup, so it isn't repeated on every visit.

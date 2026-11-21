@@ -406,6 +406,10 @@ struct HomeView: View {
                 HStack {
                     logo
                     Spacer(minLength: 8)
+                    if statusBar {
+                        statusPill
+                        Spacer(minLength: 8)
+                    }
                     toolbarButtons
                 }
                 if showSearch { searchField }
@@ -425,12 +429,20 @@ struct HomeView: View {
                                 .fixedSize()
                             Spacer(minLength: 16)
                         }
+                        if statusBar {
+                            statusPill
+                            Spacer(minLength: 16)
+                        }
                         toolbarButtons
                     }
                     VStack(spacing: 12) {
                         HStack {
                             logo
                             Spacer(minLength: 8)
+                            if statusBar {
+                                statusPill
+                                Spacer(minLength: 8)
+                            }
                             toolbarButtons
                         }
                         if showsTabPicker { tabPicker }
@@ -489,15 +501,16 @@ struct HomeView: View {
         .pickerStyle(.segmented)
     }
 
+    /// Clock and batteries, centred in the free space between the title (or tabs) and the buttons.
+    private var statusPill: some View {
+        StatusCluster()
+            .fixedSize()
+            .layoutPriority(3)
+            .id(controller.isConnected)
+    }
+
     private var toolbarButtons: some View {
         HStack(spacing: 10) {
-            if statusBar {
-                StatusCluster()
-                    .fixedSize()
-                    .layoutPriority(3)
-                    .id(controller.isConnected)
-                    .padding(.trailing, 4)
-            }
             GlassIconButton(symbol: showSearch ? "xmark" : "magnifyingglass", label: showSearch ? "Close search" : "Search games") {
                 withAnimation(.snappy) {
                     showSearch.toggle()

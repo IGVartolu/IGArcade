@@ -109,11 +109,26 @@ enum ThemeSearch {
 final class ThemePlayer {
     static let shared = ThemePlayer()
 
+    /// Which part of a song plays and how loud, chosen per game in Edit → Music.
+    struct Part: Equatable {
+        var start: Double = 0
+        /// 0 means to the end of the song.
+        var end: Double = 0
+        /// On top of the theme song volume in Settings.
+        var gain: Double = 1
+    }
+
     private let player = AVPlayer()
     private var loopObserver: NSObjectProtocol?
+    private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
     private var pending: Task<Void, Never>?
     private var fadeTimer: Timer?
     private var currentURL: URL?
+    private var part = Part()
+    private var firstStart: Double?
+    private var isStopping = false
+    private var loopFading = false
     private(set) var currentGameID: UUID?
 
     private init() {
@@ -121,15 +136,24 @@ final class ThemePlayer {
         loopObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil,
                                                               queue: .main) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self, let item = note.object as? AVPlayerItem, item === self.player.currentItem else { return }
-                self.player.seek(to: .zero)
-                self.player.play()
+                guard let self, let item = note.object as? AVPlayerItem, item === self.player.currentItem,
+                      !self.isStopping else { return }
+                self.restartLoop()
+            }
+        }
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated {
+                self?.checkLoopEnd(time.seconds)
             }
         }
     }
 
-    private var volume: Float {
-        Float(UserDefaults.standard.object(forKey: AppSettings.themeVolume) as? Double ?? 0.6)
+    private var settingsVolume: Double {
+        UserDefaults.standard.object(forKey: AppSettings.themeVolume) as? Double ?? 0.6
+    }
+
+    private var targetVolume: Float {
+        Float(min(1, max(0, settingsVolume * part.gain)))
     }
 
     private var enabled: Bool {
@@ -143,7 +167,7 @@ final class ThemePlayer {
             stop()
             return
         }
-        if currentGameID == game.uuid, player.rate != 0 { return }
+        if currentGameID == game.uuid, player.rate != 0, !isStopping { return }
         let gameID = game.uuid
         pending = Task { [weak self] in
             // Wait until scrolling settles, so passing covers doesn't start every song.
@@ -151,7 +175,8 @@ final class ThemePlayer {
             guard !Task.isCancelled, let self else { return }
             let url = await self.resolve(game)
             guard !Task.isCancelled else { return }
-            if let url { self.start(url, for: gameID) } else { self.stop() }
+            let part = Part(start: game.themeStart, end: game.themeEnd, gain: game.themeGain)
+            if let url { self.start(url, part: part, from: nil, for: gameID) } else { self.stop() }
         }
     }
 
@@ -171,49 +196,125 @@ final class ThemePlayer {
         return game.themeSongURL
     }
 
-    /// Plays a song straight away (the editor's preview button).
-    func preview(_ url: URL) {
+    /// Plays a song straight away (the editor's listen buttons). `from` only sets where the first play begins.
+    func preview(_ url: URL, part: Part = Part(), from: Double? = nil) {
         pending?.cancel()
-        start(url, for: nil)
+        start(url, part: part, from: from, for: nil)
     }
 
-    var isPlaying: Bool { player.rate != 0 }
+    /// The editor's volume slider, heard straight away.
+    func setGain(_ gain: Double) {
+        part.gain = gain
+        guard player.rate != 0, !isStopping, !loopFading else { return }
+        fadeTimer?.invalidate()
+        player.volume = targetVolume
+    }
 
-    private func start(_ url: URL, for gameID: UUID?) {
+    var isPlaying: Bool { player.rate != 0 && !isStopping }
+
+    private func start(_ url: URL, part: Part, from: Double?, for gameID: UUID?) {
         PreviewPlayer.shared.stop()
+        isStopping = false
+        loopFading = false
         currentGameID = gameID
-        if currentURL != url {
-            currentURL = url
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        }
+        self.part = part
+        firstStart = from
+        fadeTimer?.invalidate()
+        player.pause()
         player.volume = 0
+        let item: AVPlayerItem
+        if currentURL == url, let current = player.currentItem {
+            item = current
+        } else {
+            currentURL = url
+            item = AVPlayerItem(url: url)
+            player.replaceCurrentItem(with: item)
+        }
+        item.forwardPlaybackEndTime = part.end > part.start + 1
+            ? CMTime(seconds: part.end, preferredTimescale: 600) : .invalid
+        statusObservation = nil
+        if item.status == .readyToPlay {
+            begin()
+        } else {
+            statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                guard item.status == .readyToPlay else { return }
+                Task { @MainActor in
+                    guard let self, self.player.currentItem === item, self.statusObservation != nil else { return }
+                    self.begin()
+                }
+            }
+        }
+    }
+
+    /// The song is loaded: jump to the chosen start and fade in.
+    private func begin() {
+        statusObservation = nil
+        guard !isStopping else { return }
+        var position = firstStart ?? part.start
+        firstStart = nil
+        if let duration = player.currentItem?.duration.seconds, duration.isFinite, position >= duration - 1 {
+            position = 0
+        }
+        player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         player.play()
-        fade(to: volume, duration: 1.5, thenPause: false)
+        fade(to: targetVolume, duration: 1.5)
+    }
+
+    private var endTime: Double? {
+        if part.end > part.start + 1 { return part.end }
+        guard let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0 else { return nil }
+        return duration
+    }
+
+    /// Fades out just before the end of the part, so the loop doesn't cut.
+    private func checkLoopEnd(_ seconds: Double) {
+        guard !isStopping, !loopFading, player.rate != 0, seconds.isFinite, let end = endTime else { return }
+        if seconds >= end - 0.7 {
+            loopFading = true
+            fade(to: 0, duration: 0.6)
+        }
+    }
+
+    private func restartLoop() {
+        loopFading = false
+        player.volume = 0
+        player.seek(to: CMTime(seconds: part.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        player.play()
+        fade(to: targetVolume, duration: 1.0)
     }
 
     func stop() {
         pending?.cancel()
         currentGameID = nil
-        guard player.rate != 0 else { return }
-        fade(to: 0, duration: 0.6, thenPause: true)
+        isStopping = true
+        statusObservation = nil
+        guard player.rate != 0 else {
+            fadeTimer?.invalidate()
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            currentURL = nil
+            return
+        }
+        fade(to: 0, duration: 0.6) { [weak self] in
+            guard let self, self.isStopping else { return }
+            self.player.pause()
+            self.player.replaceCurrentItem(with: nil)
+            self.currentURL = nil
+        }
     }
 
-    private func fade(to target: Float, duration: Double, thenPause: Bool) {
+    private func fade(to target: Float, duration: Double, then completion: (@MainActor () -> Void)? = nil) {
         fadeTimer?.invalidate()
-        let start = player.volume
+        let from = player.volume
         let began = Date()
         fadeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { return timer.invalidate() }
                 let progress = Float(min(1, Date().timeIntervalSince(began) / duration))
-                self.player.volume = start + (target - start) * progress
+                self.player.volume = from + (target - from) * progress
                 if progress >= 1 {
                     timer.invalidate()
-                    if thenPause {
-                        self.player.pause()
-                        self.player.replaceCurrentItem(with: nil)
-                        self.currentURL = nil
-                    }
+                    completion?()
                 }
             }
         }

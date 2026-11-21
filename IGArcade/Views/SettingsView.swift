@@ -272,7 +272,7 @@ struct SettingsView: View {
             }
 
             Section {
-                detailToggle("Background effect", detail: "Light, snow, stars or embers drifting over the home screen. Folders can choose their own.",
+                detailToggle("Background effect", detail: "Light, snow, stars, embers or soft rain over the home screen. Folders can choose their own.",
                              isOn: $ambientEffects)
                 if ambientEffects {
                     Picker("Effect", selection: $effectStyleRaw) {
@@ -283,7 +283,7 @@ struct SettingsView: View {
                     detailToggle("Use cover colours",
                                  detail: effectCoverColors
                                     ? "The effect takes the colours of the selected game's cover."
-                                    : "The effect uses its own colours: white light, white snow, orange embers.",
+                                    : "The effect uses its own colours: white light, white snow, orange embers, pale blue rain.",
                                  isOn: $effectCoverColors)
                 }
             } header: {

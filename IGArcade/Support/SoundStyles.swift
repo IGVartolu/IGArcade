@@ -55,7 +55,7 @@ enum AmbientTone: String, CaseIterable, Identifiable {
 
 /// Moving effect drawn over the background.
 enum EffectStyle: String, CaseIterable, Identifiable {
-    case particles, snow, stars, embers
+    case particles, snow, stars, embers, rain
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -63,6 +63,7 @@ enum EffectStyle: String, CaseIterable, Identifiable {
         case .snow: return "Snow"
         case .stars: return "Twinkling stars"
         case .embers: return "Embers"
+        case .rain: return "Soft rain"
         }
     }
 }

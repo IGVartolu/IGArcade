@@ -55,6 +55,9 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.30", ["Theme songs: choose the start, end and volume per game in Edit → Music",
+                  "New background effect: soft rain",
+                  "Clock and battery sit centred in the top bar"]),
         ("1.29", [
             "New Showcase layout: cover grid with a details panel, the trailer plays in the panel",
             "Theme songs: Apple Music and Deezer previews, your own MP3 or a link, never together with a trailer",

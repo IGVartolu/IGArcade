@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import PhotosUI
 import UniformTypeIdentifiers
+import AVFoundation
 
 /// Add or edit a game: App Store lookup, artwork, video, details and how it launches.
 struct GameEditorView: View {
@@ -73,6 +74,10 @@ struct GameEditorView: View {
     @State private var themeURL: String
     @State private var themeTitle: String
     @State private var localThemeName: String
+    @State private var themeStart: Double
+    @State private var themeEnd: Double
+    @State private var themeGain: Double
+    @State private var themeDuration: Double?
     @State private var themeCandidates: [ThemeCandidate] = []
     @State private var isFindingThemes = false
     @State private var themeMessage: String?
@@ -127,6 +132,9 @@ struct GameEditorView: View {
         _themeURL = State(initialValue: game?.themeURL ?? "")
         _themeTitle = State(initialValue: game?.themeTitle ?? "")
         _localThemeName = State(initialValue: game?.localThemeName ?? "")
+        _themeStart = State(initialValue: game?.themeStart ?? 0)
+        _themeEnd = State(initialValue: game?.themeEnd ?? 0)
+        _themeGain = State(initialValue: game?.themeGain ?? 1)
     }
 
     private var canSave: Bool {
@@ -676,7 +684,7 @@ struct GameEditorView: View {
          String(coverData?.count ?? -1), String(backdropData?.count ?? -1), previewVideoURL, localVideoName,
          genre, developer, publisher, appDescription, releaseDate.map { String($0.timeIntervalSince1970) } ?? "",
          folderIDs.sorted().joined(separator: ","), screenshotURLs.joined(separator: ","),
-         themeURL, localThemeName]
+         themeURL, localThemeName, String(themeStart), String(themeEnd), String(themeGain)]
     }
 
     private var isDirty: Bool {
@@ -707,6 +715,9 @@ struct GameEditorView: View {
         themeURL = ""
         themeTitle = ""
         localThemeName = ""
+        themeStart = 0
+        themeEnd = 0
+        themeGain = 1
         themeCandidates = []
         trailerCandidates = []
         themeMessage = nil
@@ -1140,7 +1151,7 @@ struct GameEditorView: View {
                 }
                 if let url = currentThemeURL {
                     Button {
-                        if ThemePlayer.shared.isPlaying { ThemePlayer.shared.stop() } else { ThemePlayer.shared.preview(url) }
+                        if ThemePlayer.shared.isPlaying { ThemePlayer.shared.stop() } else { ThemePlayer.shared.preview(url, part: themePart) }
                     } label: {
                         Label("Listen / stop", systemImage: "playpause.fill")
                     }
@@ -1164,7 +1175,16 @@ struct GameEditorView: View {
             } header: {
                 Text("Theme song")
             } footer: {
-                Text("Plays when the game is selected on the home screen, if Play theme songs is on in Settings → Sound & motion. Never at the same time as a trailer. Your own song is used first and plays in full, also offline.")
+                Text("Plays when the game is selected on the home screen, if Play theme songs is on in Settings → Sound & motion. Never at the same time as a trailer. Your own song is used first, also offline.")
+            }
+            .onChange(of: currentThemeURL) {
+                // A different song: start again from its beginning.
+                themeStart = 0
+                themeEnd = 0
+            }
+
+            if currentThemeURL != nil {
+                themePartSection
             }
 
             Section {
@@ -1199,6 +1219,93 @@ struct GameEditorView: View {
             } footer: {
                 Text("Apple Music and Deezer give free official 30-second previews from the game's soundtrack. For the full song, add your own file, or paste a direct link to an audio file.")
             }
+        }
+    }
+
+    /// Which part of the song plays, and how loud, for this game.
+    private var themePartSection: some View {
+        let length = max(themeDuration ?? 30, themeStart + 2, themeEnd)
+        return Section {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Start")
+                    Spacer()
+                    Text(Self.clock(themeStart)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Slider(value: Binding(get: { min(themeStart, length) }, set: { newValue in
+                    themeStart = (newValue * 2).rounded() / 2
+                    if themeEnd > 0, themeEnd < themeStart + 3 { themeEnd = min(length, themeStart + 3) }
+                }), in: 0...length) { editing in
+                    if !editing { listenToPart() }
+                }
+                .accessibilityLabel("Start")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("End")
+                    Spacer()
+                    Text(themeEnd == 0 ? "End of song" : Self.clock(themeEnd)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Slider(value: Binding(get: { themeEnd == 0 ? length : min(themeEnd, length) }, set: { newValue in
+                    let value = (newValue * 2).rounded() / 2
+                    themeEnd = value >= length - 0.5 ? 0 : max(value, themeStart + 3)
+                }), in: 0...length) { editing in
+                    if !editing { listenToPart(nearEnd: true) }
+                }
+                .accessibilityLabel("End")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Volume")
+                    Spacer()
+                    Text("\(Int((themeGain * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+                }
+                HStack(spacing: 10) {
+                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                    Slider(value: $themeGain, in: 0.1...1.5, step: 0.05)
+                        .accessibilityLabel("Volume")
+                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                }
+            }
+            Button { listenToPart() } label: {
+                Label("Listen to this part", systemImage: "play.circle")
+            }
+            if themeStart > 0 || themeEnd > 0 || themeGain != 1 {
+                Button { themeStart = 0; themeEnd = 0; themeGain = 1 } label: {
+                    Label("Use the whole song at normal volume", systemImage: "arrow.counterclockwise")
+                }
+            }
+        } header: {
+            Text("Which part plays")
+        } footer: {
+            Text("Drag Start and End to pick the part you like; you hear it when you let go. The part loops, fading in and out. Volume is on top of the theme song volume in Settings.")
+        }
+        .task(id: currentThemeURL?.absoluteString ?? "") { await loadThemeDuration() }
+        .onChange(of: themeGain) { ThemePlayer.shared.setGain(themeGain) }
+    }
+
+    private static func clock(_ seconds: Double) -> String {
+        let whole = Int(seconds.rounded(.down))
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+
+    private var themePart: ThemePlayer.Part {
+        ThemePlayer.Part(start: themeStart, end: themeEnd, gain: themeGain)
+    }
+
+    /// Plays the chosen part; after moving End, from a few seconds before the end.
+    private func listenToPart(nearEnd: Bool = false) {
+        guard let url = currentThemeURL else { return }
+        let end = themeEnd > 0 ? themeEnd : themeDuration
+        let from = nearEnd ? end.map { max(themeStart, $0 - 4) } : nil
+        ThemePlayer.shared.preview(url, part: themePart, from: from)
+    }
+
+    private func loadThemeDuration() async {
+        themeDuration = nil
+        guard let url = currentThemeURL else { return }
+        if let time = try? await AVURLAsset(url: url).load(.duration), time.seconds.isFinite, time.seconds > 0 {
+            themeDuration = time.seconds
         }
     }
 
@@ -1423,6 +1530,7 @@ struct GameEditorView: View {
     // MARK: - Save
 
     private func save(addAnother: Bool = false) {
+        ThemePlayer.shared.stop()
         let target: Game
         if let game {
             target = game
@@ -1454,6 +1562,9 @@ struct GameEditorView: View {
         target.themeURL = themeURL
         target.themeTitle = themeTitle
         target.localThemeName = localThemeName
+        target.themeStart = themeStart
+        target.themeEnd = themeEnd
+        target.themeGain = themeGain
         target.genre = genre.trimmed
         target.developer = developer.trimmed
         target.appDescription = appDescription.trimmed

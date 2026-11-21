@@ -250,7 +250,7 @@ struct NeonGridView: View {
 
 // MARK: - Ambient effects
 
-/// Moving effect over the background: light particles, snow, twinkling stars or embers.
+/// Moving effect over the background: light particles, snow, twinkling stars, embers or rain.
 struct AmbientParticles: View {
     let colors: [Color]
     let intensity: Double
@@ -264,6 +264,7 @@ struct AmbientParticles: View {
         switch style {
         case .embers: return emberColors
         case .snow: return [.white]
+        case .rain: return [Color(white: 0.9), Color(red: 0.72, green: 0.84, blue: 1)]
         case .particles, .stars: return [.white, Color(white: 0.85), Color(red: 0.8, green: 0.9, blue: 1)]
         }
     }
@@ -281,6 +282,7 @@ struct AmbientParticles: View {
                 case .snow: drawSnow(&context, size, t)
                 case .stars: drawStars(&context, size, t)
                 case .embers: drawEmbers(&context, size, t)
+                case .rain: drawRain(&context, size, t)
                 }
             }
         }
@@ -345,6 +347,43 @@ struct AmbientParticles: View {
             let r = 1 + 2.2 * random(i * 7 + 5)
             glow(&context, x: x, y: y, r: r, color: palette[i % palette.count],
                  alpha: (1 - progress) * 0.8 * flicker)
+        }
+    }
+
+    /// Soft, slightly slanted rain with a few ripples near the bottom. Thin and dim, to stay calm.
+    private func drawRain(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let count = Int(30 + 50 * intensity)
+        let wind = 0.12
+        for i in 0..<count {
+            let depth = random(i * 4 + 3)
+            let speed = (0.3 + 0.28 * depth) * max(intensity, 0.4)
+            let progress = (random(i * 4 + 1) + t * speed).truncatingRemainder(dividingBy: 1)
+            let length = 12 + 26 * depth
+            let y = progress * (size.height + length) - length
+            let base = random(i * 4) * (size.width + size.height * wind) - size.height * wind
+            let x = base + y * wind
+            let top = CGPoint(x: x, y: y)
+            let bottom = CGPoint(x: x + length * wind, y: y + length)
+            var path = Path()
+            path.move(to: top)
+            path.addLine(to: bottom)
+            let color = palette[i % palette.count]
+            context.stroke(path,
+                           with: .linearGradient(Gradient(colors: [color.opacity(0), color.opacity(0.1 + 0.2 * depth)]),
+                                                 startPoint: top, endPoint: bottom),
+                           style: StrokeStyle(lineWidth: 0.6 + 0.9 * depth, lineCap: .round))
+        }
+        let ripples = Int(3 + 5 * intensity)
+        for i in 0..<ripples {
+            let cycle = 1.8 + random(i * 9 + 2)
+            let phase = t / cycle + random(i * 9 + 1)
+            let k = phase - floor(phase)
+            let n = Int(floor(phase).truncatingRemainder(dividingBy: 997))
+            let x = random(i * 31 + n * 7) * size.width
+            let y = size.height * (0.8 + 0.17 * random(i * 17 + n * 3))
+            let r = 4 + 16 * k
+            context.stroke(Path(ellipseIn: CGRect(x: x - r, y: y - r * 0.3, width: r * 2, height: r * 0.6)),
+                           with: .color(palette[i % palette.count].opacity(0.22 * (1 - k))), lineWidth: 0.8)
         }
     }
 
