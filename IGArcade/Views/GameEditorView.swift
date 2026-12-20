@@ -64,6 +64,9 @@ struct GameEditorView: View {
     @State private var backdropItem: PhotosPickerItem?
     @State private var videoItem: PhotosPickerItem?
     @State private var importTarget: ImportTarget?
+    /// The target of the picker that just closed. SwiftUI sets isPresented to false (which clears
+    /// importTarget) before it calls the completion handler, so the handler reads this instead.
+    @State private var closingImportTarget: ImportTarget?
     @State private var testMessage: String?
     @State private var confirmDelete = false
     @State private var saved = false
@@ -201,10 +204,19 @@ struct GameEditorView: View {
             .task(id: name) { await suggest(for: name) }
             .onChange(of: videoItem) { _, item in loadVideo(item) }
             .onChange(of: screenshotItems) { _, items in addScreenshots(items) }
-            .fileImporter(isPresented: Binding(get: { importTarget != nil }, set: { if !$0 { importTarget = nil } }),
+            .fileImporter(isPresented: Binding(get: { importTarget != nil },
+                                               set: { if !$0, let current = importTarget {
+                                                   closingImportTarget = current
+                                                   importTarget = nil
+                                               } }),
                           allowedContentTypes: importTypes,
                           allowsMultipleSelection: importTarget == .screenshots) { result in
-                let target = importTarget
+                let target = importTarget ?? closingImportTarget
+                importTarget = nil
+                closingImportTarget = nil
+                if case .failure(let error) = result, target == .ipa {
+                    ipaMessage = "Couldn't open that file. \(error.localizedDescription)"
+                }
                 guard case .success(let urls) = result, let url = urls.first, let target else { return }
                 if target == .screenshots {
                     addScreenshotFiles(urls)
@@ -1024,18 +1036,49 @@ struct GameEditorView: View {
             isReadingIPA = false
             switch result {
             case .success(let info):
-                bundleID = info.bundleID
+                let ipaID = info.bundleID.trimmed
+                let ipaName = info.name
+                let installedID = await Task.detached(priority: .userInitiated) {
+                    Self.installedID(matching: ipaID, name: ipaName)
+                }.value
+                bundleID = installedID ?? ipaID
                 if name.trimmed.isEmpty, let appName = info.name { name = appName }
                 if platform.trimmed.isEmpty { platform = "iOS" }
                 if coverData == nil, let icon = info.icon { coverData = ImageProcessor.coverData(from: icon) }
                 if searchTerm.trimmed.isEmpty { searchTerm = info.name ?? "" }
                 let version = info.version.map { " \($0)" } ?? ""
-                ipaMessage = "Read \(info.bundleID) from \(info.name ?? url.lastPathComponent)\(version)."
+                if let installedID, installedID != ipaID {
+                    ipaMessage = "Read \(ipaID) from \(info.name ?? url.lastPathComponent)\(version). It's installed as \(installedID), so that ID is used."
+                } else {
+                    ipaMessage = "Read \(ipaID) from \(info.name ?? url.lastPathComponent)\(version)."
+                }
                 testMessage = nil
             case .failure(let error):
                 ipaMessage = error.localizedDescription
             }
         }
+    }
+
+    /// The app ID the IPA's app is installed under. Sideloading apps often change the ID when signing
+    /// (com.game.app → com.game.app.ABC123 or ABC123.com.game.app), so the ID inside the IPA may not open anything.
+    /// nil = keep the ID from the IPA (it's installed as is, or iOS doesn't tell IG Arcade).
+    nonisolated private static func installedID(matching ipaID: String, name: String?) -> String? {
+        guard !ipaID.isEmpty else { return nil }
+        if Launcher.isInstalled(bundleID: ipaID) == true { return ipaID }
+        let apps = Launcher.installedApps()
+        guard !apps.isEmpty else { return nil }
+        let lower = ipaID.lowercased()
+        if let exact = apps.first(where: { $0.bundleID.lowercased() == lower }) { return exact.bundleID }
+        let variants = apps.filter {
+            let id = $0.bundleID.lowercased()
+            return id.hasPrefix(lower + ".") || id.hasSuffix("." + lower)
+        }
+        if variants.count == 1 { return variants[0].bundleID }
+        if let name = name?.trimmed, !name.isEmpty {
+            let named = (variants.isEmpty ? apps : variants).filter { $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+            if named.count == 1 { return named[0].bundleID }
+        }
+        return nil
     }
 
     @ViewBuilder
