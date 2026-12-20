@@ -38,6 +38,10 @@ The GitHub Actions workflow in `.github/workflows/build.yml` builds the app on a
 
 The workflow runs on `macos-latest` and selects the newest Xcode on it. The app needs Xcode 26 (iOS 26 SDK).
 
+## Building in Xcode (on a Mac, no XcodeGen)
+
+Open `IGArcadeXcode.xcodeproj`, choose **Any iOS Device (arm64)** and press **Product → Build**. It builds unsigned in Release and writes `build/ipa/IGArcade-unsigned.ipa` (and a copy on the Desktop). Version numbers live in both `project.yml` and this project, so keep them in step.
+
 ## Project layout
 - `project.yml`: XcodeGen spec; the Xcode project is generated during the build
 - `IGArcade/App`: app entry point
