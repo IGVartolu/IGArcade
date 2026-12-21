@@ -19,6 +19,9 @@ struct CarouselView: View {
     @State private var selectedIndex = 0
     @AppStorage(AppSettings.continueRow) private var showContinueRow = false
 
+    /// How far the dark fade continues below the covers; anything past the screen edge isn't visible.
+    private static let fadeOverrun: CGFloat = 200
+
     /// Height of the Continue playing cards; leaves room for the covers on small screens.
     private func continueRowHeight(_ size: CGSize) -> CGFloat {
         max(70, min(size.height * 0.14, 120))
@@ -56,6 +59,7 @@ struct CarouselView: View {
         let tileHeight = showContinueRow
             ? max(110, min(size.height * 0.42, 400 * ui))
             : max(120, min(size.height * 0.55, 440 * ui))
+        let fadeHeight = size.height * 0.45
 
         return VStack(spacing: 14) {
             Spacer(minLength: 0)
@@ -82,10 +86,16 @@ struct CarouselView: View {
         }
         .background(alignment: .bottom) {
             // Keeps the title readable over artwork that has its own lettering.
-            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
-                .frame(height: size.height * 0.45)
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
+            // The solid part runs on past this view, behind the controller hints and the home indicator:
+            // ignoresSafeArea doesn't stretch a view with a fixed height, which left a lighter bar there.
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black.opacity(0.7), location: fadeHeight / (fadeHeight + Self.fadeOverrun)),
+                .init(color: .black.opacity(0.7), location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(height: fadeHeight + Self.fadeOverrun)
+            .padding(.bottom, -Self.fadeOverrun)
+            .allowsHitTesting(false)
         }
     }
 
@@ -206,6 +216,8 @@ struct CarouselView: View {
                 .frame(height: tileHeight * 1.12)
                 .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selectedIndex)
             }
+            // Without this the selected cover's glow is cut off in a straight line above and below.
+            .scrollClipDisabled()
             // New list (tab, folder, platform, search): start a fresh scroll view at the selected game.
             .id(games.map(\.uuid))
             .onAppear { proxy.scrollTo(selectedIndex, anchor: .center) }

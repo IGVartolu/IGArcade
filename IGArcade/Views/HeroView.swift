@@ -178,6 +178,7 @@ struct HeroView: View {
                     .padding(.vertical, 8)
                     .animation(.snappy, value: column)
                 }
+                .scrollClipDisabled()
                 .onChange(of: column) { _, newValue in
                     guard row == rowNumber else { return }
                     withAnimation(.snappy) { proxy.scrollTo(newValue, anchor: .center) }

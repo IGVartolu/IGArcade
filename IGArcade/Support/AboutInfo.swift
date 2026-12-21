@@ -55,6 +55,8 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.33.4", ["Console carousel: no more lighter bar at the bottom of the screen, on iPhone and iPad",
+                    "The glow around the selected cover is no longer cut off"]),
         ("1.33.3", ["Choosing a file from Files (MP3, IPA, images, video, backup) now works in sideloaded copies of IG Arcade",
                     "Music: messages appear right below the button, and you can switch theme songs on there"]),
         ("1.33.2", ["Add Game: files picked in Files (IPA, cover, background, video, screenshots, theme) are used again",
