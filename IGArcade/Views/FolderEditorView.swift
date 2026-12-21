@@ -212,7 +212,7 @@ struct PlatformLogosView: View {
     @State private var editingPlatform: String?
     @State private var pickerItem: PhotosPickerItem?
     @State private var showPicker = false
-    @State private var showFileImporter = false
+    @State private var importError: String?
 
     var body: some View {
         List {
@@ -232,8 +232,7 @@ struct PlatformLogosView: View {
                                 showPicker = true
                             }
                             Button("Choose from Files", systemImage: "folder") {
-                                editingPlatform = platform
-                                showFileImporter = true
+                                pickLogoFile(for: platform)
                             }
                             if logo(for: platform) != nil {
                                 Button("Use built-in badge", systemImage: "arrow.uturn.backward", role: .destructive) {
@@ -258,11 +257,23 @@ struct PlatformLogosView: View {
                 pickerItem = nil
             }
         }
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image]) { result in
-            guard case .success(let url) = result, let platform = editingPlatform else { return }
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url) { store(data, for: platform) }
+        .alert("Couldn't use that file", isPresented: Binding(get: { importError != nil },
+                                                             set: { if !$0 { importError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importError ?? "")
+        }
+    }
+
+    private func pickLogoFile(for platform: String) {
+        FilePicker.open([.image]) { result in
+            do {
+                let urls = try result.get()
+                defer { FilePicker.discard(urls) }
+                if let url = urls.first { store(try Data(contentsOf: url), for: platform) }
+            } catch {
+                importError = error.localizedDescription
+            }
         }
     }
 

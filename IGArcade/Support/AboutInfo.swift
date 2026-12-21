@@ -55,6 +55,8 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.33.3", ["Choosing a file from Files (MP3, IPA, images, video, backup) now works in sideloaded copies of IG Arcade",
+                    "Music: messages appear right below the button, and you can switch theme songs on there"]),
         ("1.33.2", ["Add Game: files picked in Files (IPA, cover, background, video, screenshots, theme) are used again",
                     "Read from IPA: uses the app ID the game is installed under when your sideloading app changed it"]),
         ("1.33.1", ["Showcase: leaving full screen goes back to the small player and keeps playing"]),

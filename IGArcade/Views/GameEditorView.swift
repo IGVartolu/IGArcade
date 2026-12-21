@@ -63,10 +63,8 @@ struct GameEditorView: View {
     @State private var coverItem: PhotosPickerItem?
     @State private var backdropItem: PhotosPickerItem?
     @State private var videoItem: PhotosPickerItem?
-    @State private var importTarget: ImportTarget?
-    /// The target of the picker that just closed. SwiftUI sets isPresented to false (which clears
-    /// importTarget) before it calls the completion handler, so the handler reads this instead.
-    @State private var closingImportTarget: ImportTarget?
+    /// Why a picked file couldn't be used, shown as an alert.
+    @State private var importError: String?
     @State private var testMessage: String?
     @State private var confirmDelete = false
     @State private var saved = false
@@ -84,6 +82,9 @@ struct GameEditorView: View {
     @State private var themeCandidates: [ThemeCandidate] = []
     @State private var isFindingThemes = false
     @State private var themeMessage: String?
+    /// About your own audio file, shown right below the button that picks it.
+    @State private var themeFileMessage: String?
+    @AppStorage(AppSettings.themeSongs) private var themeSongsOn = false
     @State private var themeLink = ""
     @State private var trailerCandidates: [TrailerCandidate] = []
     @State private var isFindingTrailers = false
@@ -94,12 +95,43 @@ struct GameEditorView: View {
     @State private var ipaMessage: String?
     @State private var isReadingIPA = false
 
-    private var importTypes: [UTType] {
-        switch importTarget {
+    private func importTypes(for target: ImportTarget) -> [UTType] {
+        switch target {
         case .video: return [.movie]
         case .ipa: return [UTType(filenameExtension: "ipa") ?? .data, .zip, .data]
         case .theme: return [.audio, .mp3, .mpeg4Audio]
         default: return [.image]
+        }
+    }
+
+    /// Opens Files and uses the picked file for `target`.
+    private func pickFile(for target: ImportTarget) {
+        FilePicker.open(importTypes(for: target), multiple: target == .screenshots) { result in
+            switch result {
+            case .failure(let error): importError = error.localizedDescription
+            case .success(let urls): usePickedFiles(urls, for: target)
+            }
+        }
+    }
+
+    private func usePickedFiles(_ urls: [URL], for target: ImportTarget) {
+        guard let url = urls.first else { return }
+        if target == .ipa {
+            readIPA(url)    // Reads in the background and discards the file itself.
+            return
+        }
+        defer { FilePicker.discard(urls) }
+        switch target {
+        case .screenshots: addScreenshotFiles(urls)
+        case .theme: storeTheme(from: url)
+        case .video: storeVideo(from: url)
+        case .cover, .backdrop:
+            do {
+                storeImage(try Data(contentsOf: url), into: target)
+            } catch {
+                importError = error.localizedDescription
+            }
+        case .ipa: break
         }
     }
 
@@ -204,39 +236,11 @@ struct GameEditorView: View {
             .task(id: name) { await suggest(for: name) }
             .onChange(of: videoItem) { _, item in loadVideo(item) }
             .onChange(of: screenshotItems) { _, items in addScreenshots(items) }
-            .fileImporter(isPresented: Binding(get: { importTarget != nil },
-                                               set: { if !$0, let current = importTarget {
-                                                   closingImportTarget = current
-                                                   importTarget = nil
-                                               } }),
-                          allowedContentTypes: importTypes,
-                          allowsMultipleSelection: importTarget == .screenshots) { result in
-                let target = importTarget ?? closingImportTarget
-                importTarget = nil
-                closingImportTarget = nil
-                if case .failure(let error) = result, target == .ipa {
-                    ipaMessage = "Couldn't open that file. \(error.localizedDescription)"
-                }
-                guard case .success(let urls) = result, let url = urls.first, let target else { return }
-                if target == .screenshots {
-                    addScreenshotFiles(urls)
-                    return
-                }
-                if target == .theme {
-                    storeTheme(from: url)
-                    return
-                }
-                if target == .ipa {
-                    readIPA(url)
-                    return
-                }
-                let accessing = url.startAccessingSecurityScopedResource()
-                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                if target == .video {
-                    storeVideo(from: url)
-                } else if let data = try? Data(contentsOf: url) {
-                    storeImage(data, into: target)
-                }
+            .alert("Couldn't use that file", isPresented: Binding(get: { importError != nil },
+                                                                 set: { if !$0 { importError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(importError ?? "")
             }
             .confirmationDialog("Delete \(name.trimmed.isEmpty ? "this game" : name.trimmed)?",
                                 isPresented: $confirmDelete,
@@ -790,6 +794,7 @@ struct GameEditorView: View {
         themeCandidates = []
         trailerCandidates = []
         themeMessage = nil
+        themeFileMessage = nil
         trailerMessage = nil
         searchTerm = ""
         suggestions = []
@@ -848,7 +853,7 @@ struct GameEditorView: View {
                 Button { showScreenshotPhotos = true } label: {
                     Label("Add from Photos", systemImage: "photo.on.rectangle")
                 }
-                Button { importTarget = .screenshots } label: {
+                Button { pickFile(for: .screenshots) } label: {
                     Label("Add from Files", systemImage: "folder")
                 }
             }
@@ -872,11 +877,11 @@ struct GameEditorView: View {
     private func addScreenshotFiles(_ urls: [URL]) {
         isAddingScreenshots = true
         for url in urls.prefix(10) {
-            let accessing = url.startAccessingSecurityScopedResource()
             if let data = try? Data(contentsOf: url), let reference = MediaStore.saveScreenshot(data) {
                 screenshotURLs.append(reference)
+            } else {
+                importError = "\(url.lastPathComponent) couldn't be read as an image."
             }
-            if accessing { url.stopAccessingSecurityScopedResource() }
         }
         isAddingScreenshots = false
     }
@@ -912,7 +917,7 @@ struct GameEditorView: View {
                     imageMenu(hasImage: coverData != nil,
                               online: { findArtwork = .cover },
                               photos: { showCoverPhotos = true },
-                              files: { importTarget = .cover },
+                              files: { pickFile(for: .cover) },
                               remove: { coverData = nil }) {
                         imagePreview(coverData, width: 96, height: 128, placeholder: "photo.badge.plus")
                     }
@@ -921,7 +926,7 @@ struct GameEditorView: View {
                     imageMenu(hasImage: backdropData != nil,
                               online: { findArtwork = .background },
                               photos: { showBackdropPhotos = true },
-                              files: { importTarget = .backdrop },
+                              files: { pickFile(for: .backdrop) },
                               remove: { backdropData = nil }) {
                         imagePreview(backdropData, width: 228, height: 128, placeholder: "photo.on.rectangle.angled")
                     }
@@ -1029,10 +1034,9 @@ struct GameEditorView: View {
         ipaMessage = nil
         Task {
             let result: Result<IPAInfo, Error> = await Task.detached(priority: .userInitiated) {
-                let accessing = url.startAccessingSecurityScopedResource()
-                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                return Result { try IPAReader.read(url: url) }
+                Result { try IPAReader.read(url: url) }
             }.value
+            FilePicker.discard([url])
             isReadingIPA = false
             switch result {
             case .success(let info):
@@ -1119,7 +1123,7 @@ struct GameEditorView: View {
             PhotosPicker(selection: $videoItem, matching: .videos) {
                 Label("Choose video from Photos", systemImage: "photo.on.rectangle")
             }
-            Button { importTarget = .video } label: {
+            Button { pickFile(for: .video) } label: {
                 Label("Choose video from Files", systemImage: "folder")
             }
             if !localVideoName.isEmpty {
@@ -1256,8 +1260,15 @@ struct GameEditorView: View {
                         Label("Listen / stop", systemImage: "playpause.fill")
                     }
                 }
-                Button { importTarget = .theme } label: {
+                Button { pickFile(for: .theme) } label: {
                     Label("Choose audio file (MP3, M4A)", systemImage: "folder")
+                }
+                if let themeFileMessage {
+                    Text(themeFileMessage).font(.footnote).foregroundStyle(.secondary)
+                }
+                if currentThemeURL != nil, !themeSongsOn {
+                    // Off by default, and without it a song that's set never plays.
+                    Toggle("Play theme songs on the home screen", isOn: $themeSongsOn)
                 }
                 if !localThemeName.isEmpty {
                     Button(role: .destructive) { removeLocalTheme() } label: {
@@ -1478,15 +1489,14 @@ struct GameEditorView: View {
     }
 
     private func storeTheme(from url: URL) {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         do {
             let newName = try MediaStore.importTheme(from: url)
             if localThemeName != (game?.localThemeName ?? "") { MediaStore.deleteTheme(named: localThemeName) }
             localThemeName = newName
-            themeMessage = "Song added: \(url.lastPathComponent)."
+            themeFileMessage = "Song added: \(url.lastPathComponent). Tap Save to keep it."
         } catch {
-            themeMessage = "Couldn't add that file. \(error.localizedDescription)"
+            themeFileMessage = nil
+            importError = error.localizedDescription
         }
     }
 
@@ -1494,6 +1504,7 @@ struct GameEditorView: View {
         ThemePlayer.shared.stop()
         if localThemeName != (game?.localThemeName ?? "") { MediaStore.deleteTheme(named: localThemeName) }
         localThemeName = ""
+        themeFileMessage = nil
     }
 
     private func loadVideo(_ item: PhotosPickerItem?) {
@@ -1558,7 +1569,7 @@ struct GameEditorView: View {
                     installedStatus
                 }
                 Button {
-                    importTarget = .ipa
+                    pickFile(for: .ipa)
                 } label: {
                     if isReadingIPA {
                         HStack {

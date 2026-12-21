@@ -101,7 +101,6 @@ struct SettingsView: View {
 
     @State private var exportDocument: BackupDocument?
     @State private var showExporter = false
-    @State private var showImporter = false
     @State private var pendingImport: BackupFile?
     @State private var message: String?
     @State private var cacheSize: Int64 = 0
@@ -162,24 +161,6 @@ struct SettingsView: View {
             case .success: message = "Backup saved."
             case .failure(let error): message = "Couldn't save the backup. \(error.localizedDescription)"
             }
-        }
-        .background {
-            // Separate host view so the importer never collides with the exporter.
-            Color.clear
-                .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
-                    switch result {
-                    case .success(let url):
-                        let accessing = url.startAccessingSecurityScopedResource()
-                        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                        do {
-                            pendingImport = try BackupService.decode(Data(contentsOf: url))
-                        } catch {
-                            message = "That file isn't an IG Arcade backup."
-                        }
-                    case .failure(let error):
-                        message = "Couldn't open the file. \(error.localizedDescription)"
-                    }
-                }
         }
         .confirmationDialog("Import \((pendingImport?.games.count ?? 0).counted("game"))?",
                             isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
@@ -590,7 +571,7 @@ struct SettingsView: View {
                 }
                 .disabled(games.isEmpty)
                 Button {
-                    showImporter = true
+                    pickBackup()
                 } label: {
                     Label("Import backup", systemImage: "square.and.arrow.down")
                 }
@@ -886,6 +867,23 @@ struct SettingsView: View {
             showExporter = true
         } catch {
             message = "Couldn't create the backup. \(error.localizedDescription)"
+        }
+    }
+
+    private func pickBackup() {
+        FilePicker.open([.json]) { result in
+            switch result {
+            case .success(let urls):
+                defer { FilePicker.discard(urls) }
+                guard let url = urls.first else { return }
+                do {
+                    pendingImport = try BackupService.decode(Data(contentsOf: url))
+                } catch {
+                    message = "That file isn't an IG Arcade backup."
+                }
+            case .failure(let error):
+                message = "Couldn't open the file. \(error.localizedDescription)"
+            }
         }
     }
 
