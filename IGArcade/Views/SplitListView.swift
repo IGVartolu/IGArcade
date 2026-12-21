@@ -141,18 +141,26 @@ struct SplitListView: View {
     }
 
     private func playButton(_ game: Game) -> some View {
+        ViewThatFits(in: .horizontal) {
+            playRow(game, iconOnly: false)
+            playRow(game, iconOnly: true)
+        }
+    }
+
+    private func playRow(_ game: Game, iconOnly: Bool) -> some View {
         HStack(spacing: 10) {
             Button {
                 actions.launch(game)
             } label: {
                 Label("Play", systemImage: "play.fill")
                     .font(.headline)
+                    .lineLimit(1)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 4)
             }
             .buttonStyle(.glassProminent)
             .tint(GamePalette.buttonColor(for: game))
-            TrailerButton(game: game, action: actions.trailer)
+            TrailerButton(game: game, action: actions.trailer, iconOnly: iconOnly)
             GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
         }
     }

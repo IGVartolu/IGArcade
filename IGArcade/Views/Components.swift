@@ -146,15 +146,23 @@ struct TrailerButton: View {
     let action: (Game) -> Void
     /// Show a greyed-out button when there's no trailer, so the row keeps its width.
     var keepsSpace: Bool = false
+    /// Just the icon, for rows where the word doesn't fit.
+    var iconOnly: Bool = false
 
     var body: some View {
         let hasTrailer = game.hasTrailer
-        if hasTrailer || keepsSpace {
+        if iconOnly, hasTrailer || keepsSpace {
+            GlassIconButton(symbol: "play.rectangle.fill", label: "Trailer", white: true) { action(game) }
+                .disabled(!hasTrailer)
+                .opacity(hasTrailer ? 1 : 0.35)
+                .accessibilityHint(hasTrailer ? "" : "No trailer for this game")
+        } else if hasTrailer || keepsSpace {
             Button {
                 action(game)
             } label: {
                 Label("Trailer", systemImage: "play.rectangle.fill")
                     .font(.headline)
+                    .lineLimit(1)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
             }

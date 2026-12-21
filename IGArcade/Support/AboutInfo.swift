@@ -55,6 +55,8 @@ enum UpdateChecker {
 /// What changed in each version, newest first (shown in About → What's new).
 enum Changelog {
     static let entries: [(version: String, notes: [String])] = [
+        ("1.33.5", ["Game page: buttons keep their shape on narrow screens, and the page no longer runs off the edge",
+                    "List, and Hero and rows: the Trailer button shrinks to an icon when there's no room"]),
         ("1.33.4", ["Console carousel: no more lighter bar at the bottom of the screen, on iPhone and iPad",
                     "The glow around the selected cover is no longer cut off"]),
         ("1.33.3", ["Choosing a file from Files (MP3, IPA, images, video, backup) now works in sideloaded copies of IG Arcade",

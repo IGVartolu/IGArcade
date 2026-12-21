@@ -121,40 +121,73 @@ struct GameDetailView: View {
 
     // MARK: - Shared pieces
 
+    /// One row where it fits; tighter, then on two rows, on a narrow screen. A row that's too wide
+    /// would squeeze the text buttons into tall ovals and push the page past the screen edge.
     private func actionButtons(includeTrailer: Bool) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                actions.launch(game)
-            } label: {
-                Label("Play", systemImage: "play.fill")
-                    .font(.headline)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 6)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                playButton(padding: 20)
+                favouriteButton
+                if includeTrailer { trailerToggle() }
+                editButtons
             }
-            .buttonStyle(.glassProminent)
-            .tint(GamePalette.buttonColor(for: game))
-            GlassIconButton(symbol: game.isFavorite ? "heart.fill" : "heart",
-                            label: game.isFavorite ? "Remove from Favourites" : "Add to Favourites") {
-                actions.toggleFavorite(game)
+            HStack(spacing: 8) {
+                playButton(padding: 12)
+                favouriteButton
+                if includeTrailer { trailerToggle(padding: 10) }
+                editButtons
             }
-            .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
-            if includeTrailer {
-                trailerToggle
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    playButton(padding: 20)
+                    if includeTrailer { trailerToggle() }
+                }
+                HStack(spacing: 10) {
+                    favouriteButton
+                    editButtons
+                }
             }
-            GlassIconButton(symbol: "photo.on.rectangle", label: "Change artwork") {
-                editArtwork = true
-                showEditor = true
-            }
-            GlassIconButton(symbol: "pencil", label: "Edit") {
-                editArtwork = false
-                showEditor = true
-            }
+        }
+    }
+
+    private func playButton(padding: CGFloat) -> some View {
+        Button {
+            actions.launch(game)
+        } label: {
+            Label("Play", systemImage: "play.fill")
+                .font(.headline)
+                .lineLimit(1)
+                .padding(.horizontal, padding)
+                .padding(.vertical, 6)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(GamePalette.buttonColor(for: game))
+    }
+
+    private var favouriteButton: some View {
+        GlassIconButton(symbol: game.isFavorite ? "heart.fill" : "heart",
+                        label: game.isFavorite ? "Remove from Favourites" : "Add to Favourites") {
+            actions.toggleFavorite(game)
+        }
+        .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
+    }
+
+    /// Change artwork and Edit, spaced by the row they're in.
+    @ViewBuilder
+    private var editButtons: some View {
+        GlassIconButton(symbol: "photo.on.rectangle", label: "Change artwork") {
+            editArtwork = true
+            showEditor = true
+        }
+        GlassIconButton(symbol: "pencil", label: "Edit") {
+            editArtwork = false
+            showEditor = true
         }
     }
 
     /// Trailer / Banner switch, plus full screen while the trailer plays.
     @ViewBuilder
-    private var trailerToggle: some View {
+    private func trailerToggle(padding: CGFloat = 16) -> some View {
         if game.hasTrailer {
             Button {
                 withAnimation(.easeInOut(duration: 0.35)) { playingTrailer.toggle() }
@@ -162,7 +195,8 @@ struct GameDetailView: View {
                 Label(playingTrailer ? "Banner" : "Trailer",
                       systemImage: playingTrailer ? "photo.fill" : "play.rectangle.fill")
                     .font(.headline)
-                    .padding(.horizontal, 16)
+                    .lineLimit(1)
+                    .padding(.horizontal, padding)
                     .padding(.vertical, 10)
             }
             .buttonStyle(FrostedButtonStyle())
@@ -388,7 +422,7 @@ struct GameDetailView: View {
                 .ignoresSafeArea()
             if !compact {
                 HStack(spacing: 10) {
-                    trailerToggle
+                    trailerToggle()
                 }
                 .padding(.leading, 28)
                 .padding(.bottom, 28)
@@ -442,25 +476,31 @@ struct GameDetailView: View {
             LinearGradient(colors: [.clear, Theme.backgroundBottom], startPoint: .center, endPoint: .bottom)
                 .allowsHitTesting(false)
 
-            HStack(alignment: .bottom, spacing: compact ? 16 : 28) {
-                CoverTile(game: game, isSelected: false, cornerRadius: compact ? 16 : 24)
-                    .frame(width: (compact ? 110 : 190) * ui, height: (compact ? 147 : 253) * ui)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .bottom, spacing: compact ? 16 : 28) {
+                    CoverTile(game: game, isSelected: false, cornerRadius: compact ? 16 : 24)
+                        .frame(width: (compact ? 110 : 190) * ui, height: (compact ? 147 : 253) * ui)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    badges
-                    Text(game.name)
-                        .font(.system(size: (compact ? 30 : 46) * ui, weight: .bold, design: .rounded))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                    if !metaLine.isEmpty {
-                        Text(metaLine)
-                            .font(.headline)
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 10) {
+                        badges
+                        Text(game.name)
+                            .font(.system(size: (compact ? 30 : 46) * ui, weight: .bold, design: .rounded))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
+                        if !metaLine.isEmpty {
+                            Text(metaLine)
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                        }
+                        if game.rating > 0 { ratingView }
+                        if !compact {
+                            actionButtons(includeTrailer: true)
+                                .padding(.top, 4)
+                        }
                     }
-                    if game.rating > 0 { ratingView }
-                    actionButtons(includeTrailer: true)
-                        .padding(.top, 4)
                 }
+                // Narrow screen: the buttons get the full width below the cover.
+                if compact { actionButtons(includeTrailer: true) }
             }
             .padding(.horizontal, compact ? 16 : 32)
             .padding(.bottom, 20)
@@ -512,26 +552,54 @@ struct GameDetailView: View {
 
     // MARK: - Sections
 
-    private var stats: some View {
-        // One row of equal cards, so there is never a gap. Platform is already in the badge and subtitle.
+    private struct Stat: Identifiable {
+        let title: String
+        let icon: String
+        let value: String
+        let detail: String
+        var id: String { title }
+    }
+
+    private var statItems: [Stat] {
+        // Platform is already in the badge and subtitle.
         // Every card has a value and a subtitle, so they are all the same height.
         let launched = game.playCount == 1 ? "Launched once" : "Launched \(game.playCount)×"
-        return HStack(alignment: .top, spacing: 14) {
-            if let last = game.lastPlayed {
-                statTile("Last played", icon: "clock", value: last.relativeText,
-                         detail: game.playSeconds >= 60 ? last.formatted(.dateTime.day().month()) : launched)
-                // Play time only once there is something measured.
-                if game.playSeconds >= 60 {
-                    statTile("Play time", icon: "hourglass", value: game.playTimeText, detail: launched)
-                }
-            } else {
-                statTile("Played", icon: "play.circle", value: "Not yet", detail: "Tap Play to start")
+        var items: [Stat] = []
+        if let last = game.lastPlayed {
+            items.append(Stat(title: "Last played", icon: "clock", value: last.relativeText,
+                              detail: game.playSeconds >= 60 ? last.formatted(.dateTime.day().month()) : launched))
+            // Play time only once there is something measured.
+            if game.playSeconds >= 60 {
+                items.append(Stat(title: "Play time", icon: "hourglass", value: game.playTimeText, detail: launched))
             }
-            statTile("Released", icon: "calendar.badge.clock",
-                     value: game.releaseDate?.relativeText ?? "Unknown",
-                     detail: game.releaseDate.map { $0.formatted(.dateTime.year()) } ?? "Add it in Edit")
-            statTile("Added", icon: "calendar", value: game.createdAt.relativeText,
-                     detail: game.createdAt.formatted(.dateTime.day().month()))
+        } else {
+            items.append(Stat(title: "Played", icon: "play.circle", value: "Not yet", detail: "Tap Play to start"))
+        }
+        items.append(Stat(title: "Released", icon: "calendar.badge.clock",
+                          value: game.releaseDate?.relativeText ?? "Unknown",
+                          detail: game.releaseDate.map { $0.formatted(.dateTime.year()) } ?? "Add it in Edit"))
+        items.append(Stat(title: "Added", icon: "calendar", value: game.createdAt.relativeText,
+                          detail: game.createdAt.formatted(.dateTime.day().month())))
+        return items
+    }
+
+    /// One row of equal cards; two rows when they don't fit. Each row fills the width, so there is never a gap.
+    private var stats: some View {
+        let items = statItems
+        return ViewThatFits(in: .horizontal) {
+            statRow(items)
+            VStack(spacing: 14) {
+                statRow(Array(items.prefix(2)))
+                statRow(Array(items.dropFirst(2)))
+            }
+        }
+    }
+
+    private func statRow(_ items: [Stat]) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            ForEach(items) { item in
+                statTile(item.title, icon: item.icon, value: item.value, detail: item.detail)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -541,6 +609,7 @@ struct GameDetailView: View {
             Label(title, systemImage: icon)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             Text(value)
                 .font(.title3.bold())
                 .lineLimit(1)

@@ -110,19 +110,9 @@ struct HeroView: View {
                     Text(game.playSummary)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    HStack(spacing: 10) {
-                        Button {
-                            actions.launch(game)
-                        } label: {
-                            Label(isResume ? "Resume" : "Play", systemImage: "play.fill")
-                                .font(.headline)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(GamePalette.buttonColor(for: game))
-                        TrailerButton(game: game, action: actions.trailer)
-                        GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
+                    ViewThatFits(in: .horizontal) {
+                        bannerButtons(game, isResume: isResume, iconOnly: false)
+                        bannerButtons(game, isResume: isResume, iconOnly: true)
                     }
                     .padding(.top, 6)
                 }
@@ -145,6 +135,24 @@ struct HeroView: View {
         .contentShape(shape)
         .gameContextMenu(game, actions)
         .padding(.horizontal, 24)
+    }
+
+    private func bannerButtons(_ game: Game, isResume: Bool, iconOnly: Bool) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                actions.launch(game)
+            } label: {
+                Label(isResume ? "Resume" : "Play", systemImage: "play.fill")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(GamePalette.buttonColor(for: game))
+            TrailerButton(game: game, action: actions.trailer, iconOnly: iconOnly)
+            GlassIconButton(symbol: "info", label: "Details") { actions.details(game) }
+        }
     }
 
     // MARK: - Shelves
