@@ -8,7 +8,13 @@ struct ScaledWindow<Content: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let scale = Self.scale(for: geo.size)
+            // The whole window, safe areas included: the status bar showing or hiding (Settings,
+            // Control Center) must not change the scale. If it did, the screen would be rebuilt,
+            // Settings would close, and the status bar change would start it all over again.
+            let insets = geo.safeAreaInsets
+            let window = CGSize(width: geo.size.width + insets.leading + insets.trailing,
+                                height: geo.size.height + insets.top + insets.bottom)
+            let scale = Self.scale(for: window)
             content()
                 .environment(\.uiScale, scale)
                 .modifier(TextSizeForScale(scale: scale))
@@ -34,11 +40,11 @@ struct ScaledWindow<Content: View>: View {
 private struct TextSizeForScale: ViewModifier {
     let scale: CGFloat
 
+    /// Changes the environment only, never the view tree: an if/else here would rebuild
+    /// the whole app (and close anything open) each time the scale crossed a step.
     func body(content: Content) -> some View {
-        if let size = textSize {
-            content.dynamicTypeSize(size)
-        } else {
-            content
+        content.transformEnvironment(\.dynamicTypeSize) { size in
+            if let textSize { size = textSize }
         }
     }
 
