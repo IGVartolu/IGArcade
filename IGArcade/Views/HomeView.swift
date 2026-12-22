@@ -40,6 +40,9 @@ struct HomeView: View {
     @AppStorage(AppSettings.ambientEffects) private var ambientEffects = true
     @AppStorage(AppSettings.effectStyle) private var effectStyleRaw = EffectStyle.particles.rawValue
     @State private var isLandscape = true
+    /// Top safe area: on iPhones with a notch or Dynamic Island it stays about 50–62 points
+    /// even with the status bar hidden, which left a big empty strip above the top bar.
+    @State private var topInset: CGFloat = 0
     @Namespace private var tabNamespace
     @AppStorage(AppSettings.effectCoverColors) private var effectCoverColors = true
     @AppStorage(AppSettings.animationIntensity) private var intensityRaw = AnimationIntensity.full.rawValue
@@ -192,6 +195,7 @@ struct HomeView: View {
             }
             .animation(.snappy, value: controller.isConnected)
             .animation(.easeInOut(duration: 0.25), value: layout)
+            .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { topInset = $0 }
         }
         .environment(\.platformLogos, logoImages)
         .tint(GamePalette.colors(for: focusedGame).first ?? Theme.accent)
@@ -421,7 +425,7 @@ struct HomeView: View {
                 if showsTabPicker { tabPicker(m, fill: true) }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 8)
+            .padding(.top, compactTopPadding)
         } else {
             VStack(spacing: 12) {
                 // Landscape: one row, tabs with a fixed width right after the logo (narrower on smaller iPads).
@@ -453,6 +457,14 @@ struct HomeView: View {
             .padding(.horizontal, 28)
             .padding(.top, 16)
         }
+    }
+
+    /// iPhone: with the status bar hidden, the safe area still reserves the whole status bar
+    /// height, but the notch / Dynamic Island ends about 14 points above it. Move the top bar
+    /// up to just under the island instead of leaving that strip empty.
+    private var compactTopPadding: CGFloat {
+        guard statusBar, !isLandscape, topInset >= 40 else { return 8 }
+        return -8
     }
 
     private var searchField: some View {
